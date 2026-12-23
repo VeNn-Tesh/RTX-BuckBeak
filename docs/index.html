@@ -54,15 +54,15 @@
   .btn:hover{border-color:var(--blue);transform:translateY(-1px)}
   .btn:active{transform:translateY(0) scale(.98)}
   .btn.primary{background:var(--red);border-color:var(--red);color:#fff;
-    box-shadow:0 8px 26px -10px rgba(255,65,51,.7)}
-  .btn.primary:hover{filter:brightness(1.07)}
+    box-shadow:0 10px 32px -8px rgba(255,65,51,.8), 0 0 46px -14px rgba(255,65,51,.6)}
+  .btn.primary:hover{filter:brightness(1.07);box-shadow:0 12px 38px -8px rgba(255,65,51,.9), 0 0 56px -12px rgba(255,65,51,.7)}
   .btn svg{width:17px;height:17px}
 
   /* ---------- hero ---------- */
   header.hero{position:relative;padding:58px 0 40px;overflow:hidden}
   header.hero::before{content:"";position:absolute;inset:0;pointer-events:none;background:
-      radial-gradient(760px 420px at 80% -8%, var(--glow), transparent 62%),
-      radial-gradient(640px 420px at -8% 112%, rgba(255,65,51,.13), transparent 60%)}
+      radial-gradient(760px 420px at 82% -6%, var(--glow), transparent 62%),
+      radial-gradient(600px 360px at 15% 76%, rgba(255,65,51,.2), transparent 60%)}
   .hgrid{position:relative;display:grid;grid-template-columns:1.02fr .98fr;gap:40px;align-items:center}
   @media(max-width:880px){ .hgrid{grid-template-columns:1fr;gap:30px} }
   .herologo{max-width:470px;width:100%;height:auto;display:block;margin-bottom:6px;
@@ -289,13 +289,16 @@
   <div class="wrap hgrid">
     <div>
       <img class="herologo rev" src="assets/logo.png" alt="RTX BuckBeak by VeNn, TVS Apache RTX 300 companion">
-      <p class="lede rev d2">Your Apache RTX 300, <u>fully alive on the cluster</u>. Google Maps, live telemetry and ride reports, with the phone screen off.</p>
+      <p class="lede rev d2">Your Apache RTX 300, <u>fully alive on the cluster</u>. Android Auto, live telemetry and ride reports, with the phone screen off.</p>
       <div class="cta rev d3">
         <a class="btn primary" href="https://github.com/VeNn-Tesh/RTX-BuckBeak/releases" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
           Get the app
         </a>
-        <a class="btn" href="#features">Explore features</a>
+        <a class="btn" href="setup-checklist.html" download="RTX-BuckBeak-Setup-Checklist.html">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h6a2 2 0 012 2v12a2 2 0 01-2 2H9a2 2 0 01-2-2V7a2 2 0 012-2z"/><path d="M9 5V4a2 2 0 012-2h2a2 2 0 012 2v1"/><path d="M9.5 12l1.5 1.5 3-3.5"/></svg>
+          Installation guide
+        </a>
       </div>
       <div class="meta rev d4">
         <span><i class="mdot"></i> Screen off mirroring</span>

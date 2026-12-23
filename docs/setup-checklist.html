@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RTX BuckBeak Setup Checklist</title>
+<style>
+  :root{
+    --bg:#050608; --card:#0e1116; --card2:#121620; --line:#23272e;
+    --txt:#f3f5f7; --dim:#8e95a0; --faint:#5a616c;
+    --blue:#3d7bff; --green:#36d07a; --red:#ff4133; --amber:#e8a81f;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  body{padding:0 0 64px}
+  .wrap{max-width:540px;margin:0 auto;padding:0 16px}
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+
+  header{padding:26px 0 10px}
+  .brand{font-size:30px;font-weight:800;letter-spacing:-.5px;line-height:1}
+  .brand b{color:var(--red)}
+  .sub{color:var(--dim);font-size:13px;margin-top:7px}
+  .req{color:var(--faint);font-size:12px;margin-top:10px;line-height:1.5}
+
+  /* sticky progress */
+  .prog{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,var(--bg) 70%,rgba(5,6,8,0));
+    padding:10px 0 14px;margin-top:4px}
+  .prow{display:flex;align-items:baseline;gap:8px;margin-bottom:9px}
+  .pcount{font-size:20px;font-weight:800}
+  .pcount .of{color:var(--faint);font-weight:700;font-size:15px}
+  .plabel{color:var(--dim);font-size:12px;margin-left:auto}
+  .pbar{height:7px;border-radius:99px;background:#171b22;overflow:hidden;border:1px solid var(--line)}
+  .pfill{height:100%;width:0;border-radius:99px;
+    background:linear-gradient(90deg,var(--blue),#5e93ff);
+    transition:width .5s cubic-bezier(.2,.8,.2,1)}
+  .pfill.done{background:linear-gradient(90deg,var(--green),#5fe39a)}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:20px;
+    padding:16px 16px 6px;margin:14px 0;transition:border-color .4s}
+  .card.complete{border-color:rgba(54,208,122,.4)}
+  .ctitle{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;
+    letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin:2px 2px 8px}
+  .ctitle .num{display:inline-flex;align-items:center;justify-content:center;
+    width:22px;height:22px;border-radius:7px;background:#1b2130;color:var(--txt);
+    font-size:12px;font-weight:800;flex:none}
+  .card.complete .ctitle .num{background:rgba(54,208,122,.16);color:var(--green)}
+  .tick{margin-left:auto;color:var(--green);opacity:0;transform:scale(.6);transition:.3s}
+  .card.complete .tick{opacity:1;transform:scale(1)}
+
+  .item{display:flex;gap:13px;align-items:flex-start;padding:12px 6px;
+    border-top:1px solid #171b22;cursor:pointer;transition:transform .12s ease}
+  .item:first-of-type{border-top:0}
+  .item:active{transform:scale(.985)}
+  .box{flex:none;width:24px;height:24px;border-radius:8px;border:2px solid #333a46;
+    margin-top:1px;display:flex;align-items:center;justify-content:center;
+    transition:background .25s,border-color .25s}
+  .box svg{width:14px;height:14px}
+  .box path{stroke:#071018;stroke-width:3.2;fill:none;stroke-linecap:round;stroke-linejoin:round;
+    stroke-dasharray:22;stroke-dashoffset:22;transition:stroke-dashoffset .28s ease .02s}
+  .item.on .box{background:var(--blue);border-color:var(--blue)}
+  .item.on .box path{stroke-dashoffset:0}
+  .label{font-size:15px;line-height:1.42;color:var(--txt);transition:color .25s,opacity .25s}
+  .label .path{color:var(--blue);font-weight:600}
+  .label small{display:block;color:var(--dim);font-size:12.5px;margin-top:3px;line-height:1.4}
+  .item.on .label{color:var(--faint)}
+  .item.on .label .path{color:var(--faint);font-weight:400}
+  .item.on .label .lead{text-decoration:line-through;text-decoration-color:rgba(142,149,160,.5)}
+
+  /* callout (AA) */
+  .callout{background:var(--card2);border:1px solid rgba(232,168,31,.35);border-radius:20px;
+    padding:15px 16px;margin:14px 0}
+  .callout .ch{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;
+    letter-spacing:.05em;text-transform:uppercase;color:var(--amber);margin-bottom:6px}
+  .callout p{margin:0 0 10px;color:var(--dim);font-size:13.5px;line-height:1.5}
+
+  /* reference cards */
+  .ref .ctitle{color:var(--blue)}
+  .krow{display:flex;align-items:center;gap:12px;padding:11px 4px;border-top:1px solid #171b22}
+  .krow:first-of-type{border-top:0}
+  .key{flex:none;min-width:116px;display:inline-flex;align-items:center;gap:7px;
+    font-size:12.5px;font-weight:700;color:var(--txt);background:#171c26;border:1px solid var(--line);
+    border-radius:10px;padding:7px 10px}
+  .key .dot{width:7px;height:7px;border-radius:99px;background:var(--blue);flex:none}
+  .kdesc{font-size:14px;color:var(--dim)}
+  .bullets{margin:4px 0 10px;padding:0;list-style:none}
+  .bullets li{position:relative;padding:7px 0 7px 18px;color:var(--dim);font-size:14px;line-height:1.45}
+  .bullets li::before{content:"";position:absolute;left:2px;top:14px;width:6px;height:6px;
+    border-radius:99px;background:var(--blue)}
+
+  /* reset */
+  .footer{margin:22px 0 10px;text-align:center}
+  .reset{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:8px;
+    border:1px solid var(--line);background:var(--card);color:var(--dim);
+    border-radius:99px;padding:12px 22px;font-size:13px;font-weight:600;cursor:pointer;
+    user-select:none;touch-action:none}
+  .reset .fill{position:absolute;inset:0;width:0;background:rgba(255,65,51,.22);
+    border-right:2px solid rgba(255,65,51,.6)}
+  .reset span{position:relative}
+  .hint{color:var(--faint);font-size:11.5px;margin-top:12px}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(30px);
+    background:#1a1f29;border:1px solid var(--line);color:var(--txt);padding:11px 18px;
+    border-radius:99px;font-size:13.5px;opacity:0;transition:.3s;z-index:40;pointer-events:none}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  @media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><b>RTX</b> BuckBeak</div>
+    <div class="sub">v1.0-beta · first-time setup for your RTX 300</div>
+    <div class="req">You'll need: an Android 12+ phone, your TVS Apache RTX 300, and Android Auto installed. Takes about 10 minutes, mostly one-time taps.</div>
+  </header>
+
+  <div class="prog">
+    <div class="prow">
+      <div class="pcount"><span id="done" class="mono">0</span><span class="of mono"> / <span id="total">0</span></span></div>
+      <div class="plabel" id="plabel">Let's get you set up</div>
+    </div>
+    <div class="pbar"><div class="pfill" id="pfill"></div></div>
+  </div>
+
+  <!-- 1 INSTALL -->
+  <section class="card" data-sec>
+    <div class="ctitle"><span class="num">1</span> Install <span class="tick">✓</span></div>
+    <div class="item" data-item="inst1"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead">Install <b>RTX-BuckBeak-v1.0-beta.apk</b> and tap <b>Allow</b> on each startup prompt</span><small>Bluetooth, Nearby Wi-Fi, Notifications, Location.</small></div></div>
+    <div class="item" data-item="inst2"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead">If Play Protect warns, tap <b>More details → Install anyway</b></span><small>Normal for a private, sideloaded app.</small></div></div>
+  </section>
+
+  <!-- 2 PERMISSIONS -->
+  <section class="card" data-sec>
+    <div class="ctitle"><span class="num">2</span> One-time permissions <span class="tick">✓</span></div>
+    <div class="item" data-item="perm1"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead"><span class="path">Auto connect → Pair bike</span></span><small>Turn the ignition ON first, then pick your RTX 300.</small></div></div>
+    <div class="item" data-item="perm2"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead"><span class="path">Auto connect → Allow GPS for auto start</span> → <b>Allow all the time</b></span><small>Lets BuckBeak wake itself when you start riding.</small></div></div>
+    <div class="item" data-item="perm3"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead"><span class="path">Calls and music → Allow phone access</span></span><small>For the call log on the cluster.</small></div></div>
+    <div class="item" data-item="perm4"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead"><span class="path">Calls and music → Allow notification access</span> → switch <b>RTX BuckBeak ON</b></span><small>For the music title and handlebar controls.</small></div></div>
+    <div class="item" data-item="perm5"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead"><span class="path">Tools &amp; Diagnostics → Battery</span> → <b>Unrestricted</b></span><small>Keeps the cluster video smooth with the screen off.</small></div></div>
+  </section>
+
+  <!-- 3 ANDROID AUTO -->
+  <section class="card" data-sec>
+    <div class="ctitle"><span class="num">3</span> Android Auto cluster mode <span class="tick">✓</span></div>
+    <div class="callout">
+      <div class="ch">⚑ Redo after every phone reboot</div>
+      <p>These steps turn on Android Auto's developer head-unit mode, which puts Google Maps on the cluster. They reset when the phone restarts, so run them again after a reboot.</p>
+    </div>
+    <div class="item" data-item="aa1"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead">Open <b>Phone Settings → Connected devices → Android Auto</b></span><small>Or from BuckBeak: Settings → Cluster screen mode → AA settings.</small></div></div>
+    <div class="item" data-item="aa2"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead">Scroll down and tap <b>Version</b> ten times to unlock <b>Developer mode</b></span></div></div>
+    <div class="item" data-item="aa3"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead">Tap <b>⋮ (top right) → Start head unit server</b></span><small>Google Maps should now appear on the cluster.</small></div></div>
+    <div class="item" data-item="aa4"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead">Optional: turn <b>off “Start music automatically”</b></span><small>If you don't ride with Bluetooth earbuds or an intercom.</small></div></div>
+  </section>
+
+  <!-- 4 MATCH TO BIKE -->
+  <section class="card" data-sec>
+    <div class="ctitle"><span class="num">4</span> Match it to your bike <span class="tick">✓</span></div>
+    <div class="item" data-item="bike1"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead"><span class="path">Ride &amp; Safety → Service reminder</span></span><small>Set your next service ODO so it warns you in time.</small></div></div>
+    <div class="item" data-item="bike2"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead"><span class="path">Ride &amp; Safety → Indicator and tyres</span></span><small>Set your low tyre PSI alert (default 27 psi).</small></div></div>
+    <div class="item" data-item="bike3"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead"><span class="path">Tools &amp; Diagnostics → Engine temp check</span></span><small>With the bike ON, enter what your dash reads so °C matches exactly.</small></div></div>
+    <div class="item" data-item="bike4"><div class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></div>
+      <div class="label"><span class="lead"><span class="path">Cluster screen mode → Cluster Demo</span></span><small>Preview and pick your RPM edge-bar side, floating stat widget, and startup intro.</small></div></div>
+  </section>
+
+  <!-- REF: HANDLEBAR -->
+  <section class="card ref">
+    <div class="ctitle">Handlebar controls · while riding</div>
+    <div class="krow"><span class="key"><span class="dot"></span>Hold Down</span><span class="kdesc">Play / Pause music</span></div>
+    <div class="krow"><span class="key"><span class="dot"></span>Hold ENT</span><span class="kdesc">Next track</span></div>
+    <div class="krow"><span class="key"><span class="dot"></span>Hold Return</span><span class="kdesc">Previous track</span></div>
+    <div class="krow"><span class="key"><span class="dot"></span>Return ×2</span><span class="kdesc">Recent Calls on the cluster (within 8 s)</span></div>
+  </section>
+
+  <!-- REF: FEEDBACK -->
+  <section class="card ref">
+    <div class="ctitle">Share feedback</div>
+    <ul class="bullets">
+      <li>Tell the developer how it went: startup intro timing, map legibility and crop, music and call controls, battery and heat, any disconnects.</li>
+      <li>If anything glitches: <b style="color:var(--txt)">Tools &amp; Diagnostics → Share log</b>, and send the file.</li>
+    </ul>
+  </section>
+
+  <div class="footer">
+    <div class="reset" id="reset"><span class="fill" id="rfill"></span><span>Hold to reset checklist</span></div>
+    <div class="hint">Your ticks are saved on this device automatically.</div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  var items = Array.prototype.slice.call(document.querySelectorAll('.item'));
+  var total = items.length;
+  var KEY = 'bb_setup_v1';
+  var state = {};
+  try{ state = JSON.parse(localStorage.getItem(KEY)||'{}'); }catch(e){ state={}; }
+
+  var doneEl = document.getElementById('done');
+  var totalEl = document.getElementById('total');
+  var fill = document.getElementById('pfill');
+  var plabel = document.getElementById('plabel');
+  totalEl.textContent = total;
+  var shown = 0;
+
+  function count(){ var n=0; items.forEach(function(i){ if(i.classList.contains('on')) n++; }); return n; }
+
+  function rollTo(n){
+    // small rolling-number tween
+    var start = shown, t0 = performance.now(), dur = 380;
+    function step(now){
+      var k = Math.min(1,(now-t0)/dur);
+      var v = Math.round(start + (n-start)*(1-Math.pow(1-k,3)));
+      doneEl.textContent = v;
+      if(k<1) requestAnimationFrame(step); else shown=n;
+    }
+    requestAnimationFrame(step);
+  }
+
+  function refresh(animate){
+    var n = count();
+    if(animate) rollTo(n); else { doneEl.textContent=n; shown=n; }
+    var pct = total? (n/total*100):0;
+    fill.style.width = pct+'%';
+    fill.classList.toggle('done', n===total);
+    plabel.textContent = n===0 ? "Let's get you set up"
+      : n===total ? "All set — ride safe" : (total-n)+" step"+((total-n)>1?"s":"")+" to go";
+    document.querySelectorAll('[data-sec]').forEach(function(sec){
+      var its = sec.querySelectorAll('.item');
+      var all = its.length>0 && Array.prototype.every.call(its,function(i){return i.classList.contains('on');});
+      sec.classList.toggle('complete', all);
+    });
+  }
+
+  items.forEach(function(it){
+    var id = it.getAttribute('data-item');
+    if(state[id]) it.classList.add('on');
+    it.addEventListener('click', function(){
+      it.classList.toggle('on');
+      state[id] = it.classList.contains('on');
+      try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){}
+      refresh(true);
+    });
+  });
+  refresh(false);
+
+  // toast
+  var toast = document.getElementById('toast'), tt;
+  function say(m){ toast.textContent=m; toast.classList.add('show'); clearTimeout(tt);
+    tt=setTimeout(function(){toast.classList.remove('show');},1700); }
+
+  // hold-to-reset
+  var reset = document.getElementById('reset'), rfill = document.getElementById('rfill');
+  var holdT=null, raf=null, t0=0, HOLD=900;
+  function startHold(e){ e.preventDefault(); t0=performance.now();
+    function grow(now){ var k=Math.min(1,(now-t0)/HOLD); rfill.style.width=(k*100)+'%';
+      if(k<1){ raf=requestAnimationFrame(grow);} else doReset(); }
+    raf=requestAnimationFrame(grow);
+  }
+  function endHold(){ if(raf) cancelAnimationFrame(raf); raf=null; rfill.style.width='0'; }
+  function doReset(){ endHold(); state={}; try{localStorage.removeItem(KEY);}catch(e){}
+    items.forEach(function(i){i.classList.remove('on');}); refresh(true); say('Checklist reset'); }
+  reset.addEventListener('mousedown', startHold);
+  reset.addEventListener('touchstart', startHold, {passive:false});
+  ['mouseup','mouseleave','touchend','touchcancel'].forEach(function(ev){ reset.addEventListener(ev, endHold); });
+})();
+</script>
+</body>
+</html>
