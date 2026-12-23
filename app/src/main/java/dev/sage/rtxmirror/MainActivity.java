@@ -29,11 +29,16 @@ import android.widget.*;
  * Dash (connect + essential vitals), Rides (summary, live data, trip list), Parked (your bike pin), Settings (set and forget).
  */
 public final class MainActivity extends Activity {
-    // Colours from VeNn's bike: metallic tank blue, RTX logo red, white frame, charcoal seat.
-    private static final int BG = Color.rgb(5, 6, 8), CARD = Color.rgb(13, 15, 18), ACCENT = Color.rgb(24, 92, 214),
-            ACCENT_HI = Color.rgb(64, 132, 245), RED = Color.rgb(228, 38, 43),
+    private static final int BG = Color.rgb(5, 6, 8), CARD = Color.rgb(13, 15, 18),
+            RED = Color.rgb(228, 38, 43),
             TXT = Color.rgb(242, 244, 247), DIM = Color.rgb(140, 147, 157), GOOD = Color.rgb(54, 208, 122), CHIP = Color.rgb(28, 32, 39),
             CELL = Color.rgb(21, 24, 29);
+    // Live bike-matched theme colors (updated smoothly via PaintSplashView when bike color changes)
+    private int ACCENT = Color.rgb(24, 92, 214), ACCENT_HI = Color.rgb(64, 132, 245), ACCENT_TEXT = Color.WHITE;
+    private FrameLayout rootShell;
+    private final java.util.List<Runnable> themeUpdaters = new java.util.ArrayList<>();
+    private final java.util.Set<Button> trackedChips = new java.util.LinkedHashSet<>();
+    private final java.util.Set<Button> trackedBigButtons = new java.util.LinkedHashSet<>();
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -76,7 +81,8 @@ public final class MainActivity extends Activity {
     // Parked
     private TextView parkInfo;
     // Settings
-    private TextView autoInfo, dataInfo, logView;
+    private TextView autoInfo, dataInfo, logView, bikeColorNameV;
+    private View[] bikeColorDots;
     private Button autoBtn, bgGpsBtn;
     private TextView bgGpsInfo;
     private TextView navTitle, navDetail;
@@ -96,6 +102,10 @@ public final class MainActivity extends Activity {
         prefs = getSharedPreferences("p", MODE_PRIVATE);
         link = Link.get(this);
         dl = DataLog.get(this);
+        BikeColor.Opt initColor = BikeColor.current(this);
+        ACCENT = initColor.accent;
+        ACCENT_HI = initColor.accentHi;
+        ACCENT_TEXT = initColor.accentText;
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -110,10 +120,11 @@ public final class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setBackgroundColor(Color.rgb(10, 12, 15));
         bar.setPadding(dp(8), dp(8), dp(8), dp(8));
-        tabBar = new Fx.Pills(this, new String[]{"Insights", "Map", "Settings"}, ACCENT, Color.WHITE, TXT, this::showTab);
+        tabBar = new Fx.Pills(this, new String[]{"Insights", "Map", "Settings"}, ACCENT, ACCENT_TEXT, TXT, this::showTab);
         bar.addView(tabBar, new LinearLayout.LayoutParams(-1, -2));
         root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         FrameLayout shell = new FrameLayout(this);
+        rootShell = shell;
         shell.addView(root, new FrameLayout.LayoutParams(-1, -1));
         toasts = new Fx.ToastStack(this, Color.rgb(34, 38, 48), TXT);
         shell.addView(toasts, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
@@ -134,6 +145,15 @@ public final class MainActivity extends Activity {
         AutoConnect.observe(this);
         showTab(0);
         tick();
+        if (!BikeColor.hasPicked(this)) {
+            h.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    BikeColorDialog.show(this, true, this::selectBikeColorWithSplash);
+                }
+            }, 450);
+        } else {
+            h.postDelayed(() -> OtaUpdater.checkAsync(this, false), 2500);
+        }
     }
 
     private interface Builder { void build(LinearLayout col); }
@@ -166,7 +186,7 @@ public final class MainActivity extends Activity {
         head.addView(text("RTX ", 30, true, RED));
         head.addView(text("BuckBeak", 30, true, TXT));
         col.addView(head);
-        col.addView(text("v1.0-beta  ·  TVS Apache RTX 300 companion", 12, false, DIM));
+        col.addView(text("v1.0-beta2  ·  TVS Apache RTX 300 companion", 12, false, DIM));
 
         // Warnings: only shown when something needs attention
         alertCard = card(col);
@@ -186,18 +206,24 @@ public final class MainActivity extends Activity {
         });
         c1.addView(connectBtn);
 
-        // PULSE: the bike as the dashboard (lighter slate gradient + subtle depth shadow so the bike pops)
+        // PULSE: the bike as the dashboard (color-matched gradient + subtle depth shadow so the bike pops)
         LinearLayout pc = card(col);
-        GradientDrawable pulseBg = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.rgb(42, 49, 62), Color.rgb(22, 26, 34)});
-        pulseBg.setCornerRadius(dp(22));
-        pulseBg.setStroke(dp(1), Color.rgb(70, 80, 96));
-        pc.setBackground(pulseBg);
+        final Runnable paintPulseCard = () -> {
+            BikeColor.Opt co = BikeColor.current(this);
+            GradientDrawable pulseBg = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{co.pulseTop, co.pulseBot});
+            pulseBg.setCornerRadius(dp(22));
+            pulseBg.setStroke(dp(1), co.pulseStroke);
+            pc.setBackground(pulseBg);
+        };
+        paintPulseCard.run();
+        themeUpdaters.add(paintPulseCard);
         pc.setElevation(dp(10));
         pc.addView(text("Pulse", 20, true, TXT));
-        pc.addView(text("Everything the bike is telling us", 12, false, Color.rgb(168, 177, 192)));
+        pc.addView(text("Everything the bike is telling us · hold bike to change color", 12, false, Color.rgb(168, 177, 192)));
         pulse = new PulseView(this);
+        pulse.setOnColorHoldListener(() -> BikeColorDialog.show(this, false, this::selectBikeColorWithSplash));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2); plp.topMargin = dp(6);
         pc.addView(pulse, plp);
         LinearLayout orow = new LinearLayout(this); orow.setGravity(Gravity.CENTER); orow.setPadding(0, dp(4), 0, 0);
@@ -224,19 +250,33 @@ public final class MainActivity extends Activity {
             refresh();
         });
 
-        // RIDES: month summary + list
+        // RIDES: month summary + list (gradient adapts to bike color!)
         LinearLayout rc = card(col);
         LinearLayout sum = new LinearLayout(this);
         sum.setOrientation(LinearLayout.VERTICAL);
         sum.setPadding(dp(18), dp(16), dp(18), dp(16));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{ACCENT_HI, ACCENT, Color.rgb(14, 52, 130)});
-        bg.setCornerRadius(dp(18));
-        sum.setBackground(bg);
-        rc.addView(sum);
-        sum.addView(text("Rides", 22, true, Color.WHITE));
-        totKm = new Fx.Odo(this); totKm.setTextSize(40); totKm.setTextColor(Color.WHITE); totKm.setTypeface(Typeface.DEFAULT_BOLD);
+        final TextView ridesHdr = text("Rides", 22, true, ACCENT_TEXT);
+        sum.addView(ridesHdr);
+        totKm = new Fx.Odo(this); totKm.setTextSize(40); totKm.setTextColor(ACCENT_TEXT); totKm.setTypeface(Typeface.DEFAULT_BOLD);
         totKm.setText("0 km"); sum.addView(totKm);
-        totInfo = text("", 14, true, Color.rgb(215, 228, 255)); sum.addView(totInfo);
+        totInfo = text("", 14, true, ACCENT_TEXT); sum.addView(totInfo);
+        final Runnable paintRidesCard = () -> {
+            int darkBottom = Color.rgb(
+                    Math.round(Color.red(ACCENT) * 0.56f),
+                    Math.round(Color.green(ACCENT) * 0.56f),
+                    Math.round(Color.blue(ACCENT) * 0.56f));
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{ACCENT_HI, ACCENT, darkBottom});
+            bg.setCornerRadius(dp(18));
+            sum.setBackground(bg);
+            int txtOn = ACCENT_TEXT;
+            int subOn = Color.argb(215, Color.red(txtOn), Color.green(txtOn), Color.blue(txtOn));
+            ridesHdr.setTextColor(txtOn);
+            totKm.setTextColor(txtOn);
+            totInfo.setTextColor(subOn);
+        };
+        paintRidesCard.run();
+        themeUpdaters.add(paintRidesCard);
+        rc.addView(sum);
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout chips = new LinearLayout(this);
@@ -359,23 +399,13 @@ public final class MainActivity extends Activity {
         rn.addView(navStopBtn, weight());
     }
 
-    /** Modern accordion section: cyan reveal pill, divider, smooth slide/fade animation. */
+    /** Modern accordion section: bike-themed reveal pill, divider, smooth slide/fade animation. */
     private LinearLayout expandable(LinearLayout parent, String title, String sub, boolean open) {
-        final int cyanOpen = Color.rgb(14, 165, 233);
-        final int cyanStrokeOpen = Color.rgb(125, 211, 252);
-        final int cyanClosed = Color.rgb(20, 44, 56);
-        final int cyanStrokeClosed = Color.argb(140, 34, 211, 238);
-        final int cyanIconClosed = Color.rgb(103, 232, 249);
-        final int headerOpenBg = Color.argb(26, 14, 165, 233);
-        final int headerOpenStroke = Color.argb(60, 56, 189, 248);
-
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(8), dp(8), dp(4), dp(8));
         GradientDrawable hbg = new GradientDrawable();
         hbg.setCornerRadius(dp(14));
-        hbg.setColor(open ? headerOpenBg : Color.TRANSPARENT);
-        hbg.setStroke(dp(1), open ? headerOpenStroke : Color.TRANSPARENT);
         header.setBackground(hbg);
 
         LinearLayout tcol = new LinearLayout(this);
@@ -385,13 +415,11 @@ public final class MainActivity extends Activity {
         if (sub != null) tcol.addView(text(sub, 12, false, DIM));
         header.addView(tcol, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView chev = text("\u25be", 20, true, open ? Color.WHITE : cyanIconClosed);
+        TextView chev = text("\u25be", 20, true, Color.WHITE);
         chev.setGravity(Gravity.CENTER);
         chev.setIncludeFontPadding(false);
         GradientDrawable cbg = new GradientDrawable();
         cbg.setShape(GradientDrawable.OVAL);
-        cbg.setColor(open ? cyanOpen : cyanClosed);
-        cbg.setStroke(dp(2), open ? cyanStrokeOpen : cyanStrokeClosed);
         chev.setBackground(cbg);
         chev.setRotation(open ? 180 : 0);
         header.addView(chev, new LinearLayout.LayoutParams(dp(38), dp(38)));
@@ -410,6 +438,23 @@ public final class MainActivity extends Activity {
         body.setVisibility(open ? View.VISIBLE : View.GONE);
         parent.addView(body);
 
+        final Runnable paintHeader = () -> {
+            boolean show = body.getVisibility() == View.VISIBLE;
+            int ar = Color.red(ACCENT_HI), ag = Color.green(ACCENT_HI), ab = Color.blue(ACCENT_HI);
+            int openBg = ACCENT;
+            int closedBg = Color.argb(46, ar, ag, ab);
+            int closedStroke = Color.argb(135, ar, ag, ab);
+            int headerOpenBg = Color.argb(26, ar, ag, ab);
+            int headerOpenStroke = Color.argb(62, ar, ag, ab);
+            hbg.setColor(show ? headerOpenBg : Color.TRANSPARENT);
+            hbg.setStroke(dp(1), show ? headerOpenStroke : Color.TRANSPARENT);
+            cbg.setColor(show ? openBg : closedBg);
+            cbg.setStroke(dp(2), show ? ACCENT_HI : closedStroke);
+            chev.setTextColor(show ? ACCENT_TEXT : ACCENT_HI);
+        };
+        paintHeader.run();
+        themeUpdaters.add(paintHeader);
+
         header.setClickable(true);
         header.setOnClickListener(v -> {
             boolean show = body.getVisibility() != View.VISIBLE;
@@ -423,11 +468,7 @@ public final class MainActivity extends Activity {
             }
             body.setVisibility(show ? View.VISIBLE : View.GONE);
             divider.setVisibility(show ? View.VISIBLE : View.GONE);
-            hbg.setColor(show ? headerOpenBg : Color.TRANSPARENT);
-            hbg.setStroke(dp(1), show ? headerOpenStroke : Color.TRANSPARENT);
-            cbg.setColor(show ? cyanOpen : cyanClosed);
-            cbg.setStroke(dp(2), show ? cyanStrokeOpen : cyanStrokeClosed);
-            chev.setTextColor(show ? Color.WHITE : cyanIconClosed);
+            paintHeader.run();
             if (Fx.on(this)) {
                 chev.animate().rotation(show ? 180 : 0).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
                 Fx.buzz(v);
@@ -794,11 +835,94 @@ public final class MainActivity extends Activity {
         } catch (SecurityException e) { toast("Allow Location for this app first"); }
     }
 
+    private void buildBikeColorRow(LinearLayout parent) {
+        bikeColorNameV = text("", 14, true, TXT);
+        parent.addView(bikeColorNameV);
+        LinearLayout sw = new LinearLayout(this);
+        sw.setGravity(Gravity.CENTER_VERTICAL);
+        sw.setPadding(0, dp(10), 0, dp(6));
+        bikeColorDots = new View[BikeColor.ALL.length];
+        for (int i = 0; i < BikeColor.ALL.length; i++) {
+            final int fi = i;
+            View dot = new View(this);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(34), dp(34));
+            dlp.rightMargin = dp(12);
+            dot.setOnClickListener(v -> {
+                BikeColor.save(this, fi);
+                if (Fx.on(this)) Fx.buzz(v);
+                selectBikeColorWithSplash(BikeColor.ALL[fi]);
+                toast("Bike color: " + BikeColor.ALL[fi].name);
+            });
+            bikeColorDots[i] = dot;
+            sw.addView(dot, dlp);
+        }
+        parent.addView(sw);
+        LinearLayout rb = row(parent);
+        rb.addView(chip("Open color carousel", v -> BikeColorDialog.show(this, false, this::selectBikeColorWithSplash)), weight());
+        updateBikeColorUi();
+    }
+
+    private void selectBikeColorWithSplash(BikeColor.Opt opt) {
+        if (opt == null) return;
+        if (rootShell != null && Fx.on(this)) {
+            final PaintSplashView splash = new PaintSplashView(this, opt.splashMain, opt.splashHi,
+                    () -> applyThemeNow(opt),
+                    () -> {});
+            rootShell.addView(splash, new FrameLayout.LayoutParams(-1, -1));
+            // Remove view cleanly right after animation ends
+            h.postDelayed(() -> {
+                if (rootShell != null) rootShell.removeView(splash);
+            }, 1560);
+            splash.play();
+        } else {
+            applyThemeNow(opt);
+        }
+    }
+
+    private void applyThemeNow(BikeColor.Opt opt) {
+        ACCENT = opt.accent;
+        ACCENT_HI = opt.accentHi;
+        ACCENT_TEXT = opt.accentText;
+        if (tabBar != null) tabBar.setColors(ACCENT, ACCENT_TEXT);
+        if (pulse != null) pulse.setBikeColor(opt, false);
+        for (Runnable r : themeUpdaters) r.run();
+        for (Button b : trackedBigButtons) {
+            if (b != connectBtn) {
+                b.setTextColor(ACCENT_TEXT);
+                if (b.getBackground() instanceof GradientDrawable) ((GradientDrawable) b.getBackground()).setColor(ACCENT);
+            }
+        }
+        for (Button b : trackedChips) {
+            Object tag = b.getTag();
+            if (tag instanceof Boolean) styleChip(b, (Boolean) tag);
+        }
+        if (callsInfo != null) callsInfo.setTextColor(ACCENT_HI);
+        if (btnStatus != null) btnStatus.setTextColor(ACCENT_HI);
+        updateBikeColorUi();
+        refresh();
+    }
+
+    private void updateBikeColorUi() {
+        if (bikeColorNameV == null || bikeColorDots == null) return;
+        int cur = BikeColor.index(this);
+        bikeColorNameV.setText(BikeColor.ALL[cur].name);
+        for (int i = 0; i < bikeColorDots.length; i++) {
+            boolean active = (i == cur);
+            GradientDrawable db = new GradientDrawable();
+            db.setShape(GradientDrawable.OVAL);
+            db.setColor(BikeColor.ALL[i].swatch);
+            db.setStroke(dp(active ? 3 : 1), active ? Color.WHITE : Color.argb(90, 255, 255, 255));
+            bikeColorDots[i].setBackground(db);
+        }
+    }
+
     // ---------------- Settings ----------------
     private void buildSettings(LinearLayout col) {
         col.addView(text("Settings", 26, true, TXT));
 
         settingsSection(col, "Bike & Cluster");
+        LinearLayout cCol = expandable(card(col), "Bike color", "Hold the bike on Pulse to spin colors", false);
+        buildBikeColorRow(cCol);
         LinearLayout c2 = expandable(card(col), "Auto connect", "Wake BuckBeak on ignition", true);
         autoInfo = text("", 13, false, DIM); c2.addView(autoInfo);
         LinearLayout r2 = row(c2);
@@ -1019,7 +1143,7 @@ public final class MainActivity extends Activity {
         ci.addView(tyreInfo);
 
         settingsSection(col, "Data & Tools");
-        LinearLayout c6 = expandable(card(col), "Ride data", "Export your logged rides", false);
+        LinearLayout c6 = expandable(card(col), "Ride data & updates", "Export rides or check GitHub updates", false);
         dataInfo = text("", 13, false, DIM); c6.addView(dataInfo);
         LinearLayout r6 = row(c6);
         r6.addView(chip("Export data (one zip)", v -> {
@@ -1027,6 +1151,8 @@ public final class MainActivity extends Activity {
             Fx.busy(b, "Exporting...");
             dl.exportCsv(m -> h.post(() -> { Fx.done(b, !m.startsWith("Export failed"), m.startsWith("Export failed") ? "Failed" : "Saved"); toast(m); }));
         }), weight());
+        r6.addView(chip("Check for updates", v -> OtaUpdater.checkAsync(this, true)), weight());
+        c6.addView(text("Installed: v" + OtaUpdater.currentVersion(this) + "  ·  Updates install from GitHub Releases without wiping your rides.", 12, false, DIM));
 
         LinearLayout c7 = expandable(card(col), "Tools & Diagnostics", "Cluster demo, logs, button test, temp check", false);
         LinearLayout rDemo = row(c7);
@@ -1936,6 +2062,7 @@ public final class MainActivity extends Activity {
         stateTitle.setTextColor(link.state == Link.State.MIRRORING ? GOOD : TXT);
         stateDetail.setText(link.detail.isEmpty() ? (AutoConnect.enabled(this) ? "Auto connect is on. Just turn the bike on." : "Turn the bike on, then tap Connect.") : link.detail);
         connectBtn.setText(link.active ? "Stop" : "Connect");
+        connectBtn.setTextColor(link.active ? Color.WHITE : ACCENT_TEXT);
         ((GradientDrawable) connectBtn.getBackground()).setColor(link.active ? RED : ACCENT);
         double odo = dl.odoEstimate();
         // Bike on: live values. Bike off: the last good values from before the ignition went off.
@@ -2273,13 +2400,14 @@ public final class MainActivity extends Activity {
     private Button bigButton(String s, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(s); b.setAllCaps(false); b.setTextSize(18); b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(ACCENT_TEXT);
         GradientDrawable bg = new GradientDrawable(); bg.setColor(ACCENT); bg.setCornerRadius(dp(28));
         b.setBackground(bg);
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(56));
         lp.topMargin = dp(12);
         b.setLayoutParams(lp);
+        trackedBigButtons.add(b);
         return b;
     }
 
@@ -2297,10 +2425,13 @@ public final class MainActivity extends Activity {
     }
 
     private void styleChip(Button b, boolean selected) {
+        b.setTag(selected);
+        trackedChips.add(b);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(selected ? ACCENT : CHIP); bg.setCornerRadius(dp(18));
+        if (selected && ACCENT == Color.rgb(62, 71, 86)) bg.setStroke(dp(1), Color.rgb(120, 134, 156));
         b.setBackground(bg);
-        b.setTextColor(selected ? Color.WHITE : TXT);
+        b.setTextColor(selected ? ACCENT_TEXT : TXT);
     }
 
     private CheckBox check(String label, String key) {

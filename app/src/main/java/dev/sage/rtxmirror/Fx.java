@@ -178,7 +178,8 @@ public final class Fx {
         public final Button[] tabs;
         private final View pill;
         private int sel = 0;
-        private final int on, off;
+        private int on;
+        private final int off;
 
         public Pills(Context c, String[] names, int pillColor, int textOn, int textOff, Pick cb) {
             super(c);
@@ -201,6 +202,14 @@ public final class Fx {
                 tabs[i] = b;
             }
             addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> place(false));
+            colour();
+        }
+
+        public void setColors(int pillColor, int textOn) {
+            on = textOn;
+            if (pill.getBackground() instanceof GradientDrawable) {
+                ((GradientDrawable) pill.getBackground()).setColor(pillColor);
+            }
             colour();
         }
 
