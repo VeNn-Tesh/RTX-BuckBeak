@@ -1,0 +1,24 @@
+# Gradle & build outputs
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+*.ap_
+
+# IDE & machine-local config
+.idea/
+*.iml
+local.properties
+.DS_Store
+Thumbs.db
+
+# Keystores & local secrets
+*.keystore
+*.jks
+keystore.properties
+google-services.json
+
+# Logs / temporary exports
+*.log
+*.zip

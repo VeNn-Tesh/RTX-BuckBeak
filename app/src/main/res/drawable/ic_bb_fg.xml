@@ -1,0 +1,9 @@
+<!-- BuckBeak: a raptor face drawn from the bike's LED headlights (white) with a red hooked beak. Original artwork. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M36,34 L54,43 L72,34 L72,38.5 L54,48 L36,38.5 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M26,45 L51,53 L49,59.5 L31,54 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M82,45 L57,53 L59,59.5 L77,54 Z" />
+    <path android:fillColor="#FFE4262B" android:pathData="M45,61 L63,61 L62,66 L58,72 L53,80 L54.5,72 L51,67 L47,64 Z" />
+    <path android:fillColor="#FF961419" android:pathData="M52,61 L56,61 L54,64 Z" />
+</vector>
