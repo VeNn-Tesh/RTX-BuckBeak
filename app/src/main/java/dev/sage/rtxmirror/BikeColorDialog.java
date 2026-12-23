@@ -218,39 +218,52 @@ final class BikeColorDialog {
             frameView.setBackground(frameBg);
             addView(frameView, new LayoutParams(0, 0, Gravity.CENTER));
 
-            // 5 hardware-layered ImageViews — pre-scaled once for instant GPU compositing
+            // 5 ImageViews — RenderNode GPU-accelerates translationY/scale/alpha natively with zero FBO issues!
             for (int i = 0; i < n; i++) {
                 ImageView iv = new ImageView(c);
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 Bitmap bm = BikeColor.bitmap(c, BikeColor.ALL[i]);
                 if (bm != null) iv.setImageBitmap(bm);
-                iv.setLayerType(LAYER_TYPE_HARDWARE, null);
                 bikeViews[i] = iv;
-                addView(iv, new LayoutParams(0, 0, Gravity.CENTER));
+                addView(iv, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
             }
         }
 
         private static int wrap(int i, int mod) { return ((i % mod) + mod) % mod; }
 
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            int w = MeasureSpec.getSize(wSpec);
+            int h = MeasureSpec.getSize(hSpec);
+            setMeasuredDimension(w, h);
+            glowView.measure(
+                    MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+            frameView.measure(
+                    MeasureSpec.makeMeasureSpec(Math.round(w * 0.90f), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(Math.round(h * 0.41f), MeasureSpec.EXACTLY));
+            int bw = Math.round(w * 0.84f);
+            int bh = Math.round(bw * 617f / 880f);
+            int bws = MeasureSpec.makeMeasureSpec(bw, MeasureSpec.EXACTLY);
+            int bhs = MeasureSpec.makeMeasureSpec(bh, MeasureSpec.EXACTLY);
+            for (ImageView iv : bikeViews) iv.measure(bws, bhs);
+        }
+
         @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
             viewW = w;
             viewH = h;
-            int bw = Math.round(w * 0.82f);
-            int bh = Math.round(bw * 617f / 880f);
-            for (ImageView iv : bikeViews) {
-                LayoutParams lp = (LayoutParams) iv.getLayoutParams();
-                lp.width = bw;
-                lp.height = bh;
-                iv.setLayoutParams(lp);
-            }
-            LayoutParams flp = (LayoutParams) frameView.getLayoutParams();
-            flp.width = Math.round(w * 0.90f);
-            flp.height = Math.round(h * 0.41f);
-            frameView.setLayoutParams(flp);
             glowBg.setGradientRadius(Math.min(w, h) * 0.48f);
             glowBg.setGradientCenter(0.5f, 0.5f);
             layoutSlots();
+        }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            if (changed) {
+                viewW = right - left;
+                viewH = bottom - top;
+                layoutSlots();
+            }
         }
 
         void snapTo(int targetIdx) {

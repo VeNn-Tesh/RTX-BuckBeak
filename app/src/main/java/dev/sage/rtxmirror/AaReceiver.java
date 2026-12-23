@@ -700,8 +700,8 @@ public final class AaReceiver {
                 .str(4, "rtx-buckbeak-moto")
                 .str(5, "Sage")
                 .str(6, "BuckBeak")
-                .str(7, "1.0-beta3")
-                .str(8, "1.0-beta3")
+                .str(7, "1.0-beta4")
+                .str(8, "1.0-beta4")
                 .varint(9, 3); // vehicle_type = 3 (motorcycle / two-wheeler)
 
         return new AaProto.Writer()
@@ -717,8 +717,8 @@ public final class AaReceiver {
                 .varint(6, 1) // RIGHT driver position
                 .str(7, "Sage")
                 .str(8, "BuckBeak")
-                .str(9, "1.0-beta3")
-                .str(10, "1.0-beta3")
+                .str(9, "1.0-beta4")
+                .str(10, "1.0-beta4")
                 .bool(11, false)
                 .bool(12, false)
                 .msg(17, huInfo)
