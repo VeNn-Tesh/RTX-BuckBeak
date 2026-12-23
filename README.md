@@ -25,6 +25,3 @@ Unofficial community companion app for the **TVS Apache RTX 300** (Android 12+, 
 4. **Settings → Tools & Diagnostics → Battery: Unrestricted**.
 5. In **Android Auto** settings: tap **Version** 10 times → `⋮` → **Start head unit server** (repeat after a phone reboot). Turn off *Start music automatically* if riding without a Bluetooth headset.
 6. Match **Service reminder**, **Tyre low PSI**, and **Engine temp check** to your bike.
-
-## Note on `identity_pw.p12`
-The head-unit TLS certificate (`app/src/main/assets/identity_pw.p12`) is only used locally to handshake with Android Auto's developer head unit server on `127.0.0.1:5277`. Verify licensing/redistribution rules before publishing any public repo or release.
