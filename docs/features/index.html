@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050608">
+<title>RTX BuckBeak · Features</title>
+<meta name="description" content="Everything RTX BuckBeak does for your TVS Apache RTX 300: Android Auto on the cluster, auto-connect, alerts, ride logs, reports, parked pin and automatic refuel tracking.">
+<style>
+  :root{
+    --bg:#0a1729; --panel:#0e1d33; --card:#122340; --card2:#182b49; --line:#273f5e;
+    --txt:#f3f5f7; --dim:#9298a3; --faint:#5a616c;
+    --blue:#3d7bff; --green:#36d07a; --red:#ff4133; --amber:#e8a81f; --violet:#9a7bff; --lime:#b7e23a;
+    --glow:rgba(61,123,255,.26);
+    --nav:rgba(5,6,8,.72);
+    --radius:16px; --maxw:1080px;
+  }
+  html[data-theme="light"]{
+    --bg:#f5f7fa; --panel:#eef1f6; --card:#ffffff; --card2:#f3f6fb; --line:#e0e4ec;
+    --txt:#0c111a; --dim:#5c6572; --faint:#99a1ad;
+    --glow:rgba(61,123,255,.18);
+    --nav:rgba(245,247,250,.8);
+  }
+  *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--txt);
+    font:16.5px/1.62 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;overflow-x:hidden}
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+  a{color:inherit}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 22px}
+
+  /* ---------- nav ---------- */
+  nav.top{position:sticky;top:0;z-index:40;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    background:var(--nav);border-bottom:1px solid transparent;transition:border-color .3s, background .3s}
+  nav.top.on{border-bottom-color:var(--line)}
+  .nbar{display:flex;align-items:center;gap:18px;height:64px}
+  .brand{display:flex;align-items:center;gap:10px;text-decoration:none}
+  .brand img{height:34px;width:auto;display:block;filter:drop-shadow(0 2px 10px rgba(61,123,255,.25))}
+  html[data-theme="light"] .brand img{filter:none}
+  .nlinks{display:flex;gap:18px;margin-left:auto;align-items:center}
+  .nlinks a{color:var(--dim);text-decoration:none;font-size:14.5px;font-weight:600;transition:color .2s}
+  .nlinks a:hover{color:var(--txt)}
+  .tgl{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--card);
+    color:var(--txt);cursor:pointer;display:grid;place-items:center;font-size:15px;transition:border-color .2s,transform .3s}
+  .tgl:hover{border-color:var(--blue)}
+  .tgl:active{transform:scale(.9)}
+  .tgl.off{color:var(--faint)}
+  @media(max-width:720px){ .nlinks a.hideSm{display:none} .brand img{height:30px} }
+
+  /* ---------- buttons ---------- */
+  .btn{display:inline-flex;align-items:center;gap:8px;height:48px;padding:0 21px;border-radius:12px;
+    font-weight:700;font-size:15px;text-decoration:none;cursor:pointer;border:1px solid var(--line);
+    background:var(--card);color:var(--txt);transition:transform .15s, border-color .2s, background .2s}
+  .btn:hover{border-color:var(--blue);transform:translateY(-1px)}
+  .btn:active{transform:translateY(0) scale(.98)}
+  .btn.primary{background:var(--red);border-color:var(--red);color:#fff;
+    box-shadow:0 10px 32px -8px rgba(255,65,51,.8), 0 0 46px -14px rgba(255,65,51,.6)}
+  .btn.primary:hover{filter:brightness(1.07)}
+  .btn svg{width:17px;height:17px}
+
+  /* ---------- hero ---------- */
+  header.hero{position:relative;padding:62px 0 30px;overflow:hidden;text-align:center}
+  header.hero::before{content:"";position:absolute;inset:0;pointer-events:none;background:
+      radial-gradient(760px 420px at 70% -8%, var(--glow), transparent 62%),
+      radial-gradient(520px 320px at 26% 60%, rgba(255,65,51,.2), transparent 62%)}
+  .eyebrow{font-size:12px;letter-spacing:.26em;text-transform:uppercase;color:var(--blue);font-weight:800}
+  h1{position:relative;font-size:clamp(30px,5.4vw,52px);line-height:1.05;letter-spacing:-.02em;margin:14px 0 0;font-weight:800}
+  h1 .accent{color:var(--red)}
+  .lede{position:relative;font-size:clamp(16px,1.5vw,19px);color:var(--dim);margin:16px auto 0;max-width:36em;line-height:1.55}
+  .counter{position:relative;margin-top:28px;display:inline-flex}
+  .counter .fl{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:11px;padding:12px 24px;
+    border:1px solid rgba(61,123,255,.45);border-radius:999px;color:var(--blue);font-size:12.5px;font-weight:800;
+    letter-spacing:.17em;text-transform:uppercase;
+    background:linear-gradient(135deg,rgba(61,123,255,.22),rgba(61,123,255,.05));
+    box-shadow:0 12px 36px -10px rgba(61,123,255,.5), inset 0 1px 0 rgba(255,255,255,.1);
+    transition:transform .28s cubic-bezier(.2,.9,.3,1), box-shadow .28s ease}
+  .counter .fl:hover{transform:translateY(-2px);box-shadow:0 18px 46px -10px rgba(61,123,255,.62), inset 0 1px 0 rgba(255,255,255,.16)}
+  .counter .fl .fl-ic{width:15px;height:15px;color:var(--blue);flex:none}
+  .counter .fl .sheen{position:absolute;top:0;left:-60%;width:38%;height:100%;pointer-events:none;transform:skewX(-18deg);
+    background:linear-gradient(100deg,transparent,rgba(255,255,255,.32),transparent);animation:flsheen 4.8s ease-in-out infinite}
+  @keyframes flsheen{0%{left:-60%}50%,100%{left:145%}}
+  html.noanim .counter .fl .sheen{animation:none;display:none}
+
+  /* ---------- sections ---------- */
+  section{padding:40px 0;position:relative}
+  .feat{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
+  .feat.flip .copy{order:2}
+  .feat.flip .shotwrap{order:1}
+  @media(max-width:820px){ .feat,.feat.flip{grid-template-columns:1fr;gap:26px} .feat.flip .copy,.feat.flip .shotwrap{order:0} }
+  .fnum{display:inline-flex;align-items:center;gap:10px;font-size:12.5px;font-weight:800;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--blue)}
+  .fnum .ic{width:34px;height:34px;border-radius:10px;background:var(--card2);border:1px solid var(--line);
+    display:grid;place-items:center;font-size:18px}
+  .feat h2{font-size:clamp(22px,2.6vw,30px);line-height:1.15;letter-spacing:-.01em;margin:14px 0 0;font-weight:800}
+  .feat p.body{color:var(--dim);margin-top:12px;font-size:16px;line-height:1.6}
+  .feat p.body b{color:var(--txt);font-weight:650}
+  .secondary{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}
+  .chip{font-size:12.5px;font-weight:700;color:var(--dim);background:var(--card2);border:1px solid var(--line);
+    border-radius:99px;padding:5px 12px}
+  ol.steps{margin:16px 0 0;padding:0;list-style:none;counter-reset:s}
+  ol.steps li{counter-increment:s;position:relative;padding:0 0 0 38px;margin:10px 0;color:var(--dim);font-size:14.5px;line-height:1.5}
+  ol.steps li::before{content:counter(s);position:absolute;left:0;top:-1px;width:26px;height:26px;border-radius:8px;
+    background:rgba(61,123,255,.14);color:var(--blue);font-weight:800;font-size:13px;display:grid;place-items:center;
+    border:1px solid rgba(61,123,255,.3)}
+  ol.steps li b{color:var(--txt);font-weight:650}
+  .steplead{margin:18px 0 2px;font-weight:800;font-size:12.5px;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--blue);display:flex;align-items:center;gap:8px}
+  .steplead svg{width:16px;height:16px;flex:none}
+
+  /* ---------- device frames ---------- */
+  .shotwrap{display:flex;justify-content:center}
+  .deviceshot{width:100%;max-width:470px;height:auto;display:block;filter:drop-shadow(0 34px 60px rgba(0,0,0,.55))}
+  .clustershot{width:100%;max-width:530px;height:auto;display:block;border-radius:14px;border:1px solid #1e2634;
+    box-shadow:0 34px 60px -24px rgba(0,0,0,.6), 0 0 50px -30px rgba(61,123,255,.28)}
+  .fuelstack{width:100%;max-width:304px;height:auto;display:block;margin:0 auto;border-radius:20px;border:1px solid #1e2634;
+    box-shadow:0 34px 60px -24px rgba(0,0,0,.6), 0 0 50px -30px rgba(61,123,255,.24)}
+  .shotwrap.cap{flex-direction:column;align-items:center;gap:12px}
+  .shotcap{text-align:center;color:var(--faint);font-size:12px;line-height:1.4;max-width:270px}
+  /* phone (portrait app shots) */
+  .phone{position:relative;width:258px;aspect-ratio:9/19.5;border-radius:34px;padding:9px;
+    background:linear-gradient(160deg,#1a1e24,#0a0c0f);border:1px solid #2a2f37;
+    box-shadow:0 44px 90px -40px #000, 0 0 60px -30px rgba(61,123,255,.3), inset 0 1px 0 rgba(255,255,255,.05)}
+  .phone::after{content:"";position:absolute;top:16px;left:50%;transform:translateX(-50%);
+    width:78px;height:19px;border-radius:0 0 14px 14px;background:#0a0c0f;z-index:3}
+  .pscreen{position:relative;width:100%;height:100%;border-radius:27px;overflow:hidden;
+    background:#05070a;display:flex;align-items:center;justify-content:center}
+  /* cluster (landscape nav shots) */
+  .clusterframe{position:relative;width:100%;max-width:420px;aspect-ratio:20/13;border-radius:16px;padding:9px;
+    background:linear-gradient(160deg,#15181d,#090b0e);border:1px solid #2a2f37;
+    box-shadow:0 40px 80px -36px #000, 0 0 56px -28px rgba(61,123,255,.3), inset 0 1px 0 rgba(255,255,255,.05)}
+  .cscreen{position:relative;width:100%;height:100%;border-radius:9px;overflow:hidden;background:#05070a;
+    display:flex;align-items:center;justify-content:center}
+  .cscreen img.shot{width:100%;height:100%;object-fit:cover;display:block}
+  .pscreen img.shot{width:100%;height:100%;object-fit:contain;display:block;background:#05070a}
+  .phone:has(img.shot)::after{display:none}
+  /* placeholder slot */
+  .slot{position:absolute;inset:14px;border:1.5px dashed var(--line);border-radius:16px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:16px;
+    background:repeating-linear-gradient(135deg,rgba(255,255,255,.015) 0 10px,transparent 10px 20px)}
+  .clusterframe .slot{border-radius:9px;inset:12px}
+  .slot .ph{width:38px;height:38px;border-radius:11px;background:var(--card2);border:1px solid var(--line);
+    display:grid;place-items:center;color:var(--blue)}
+  .slot .ph svg{width:20px;height:20px}
+  .slot .lbl{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);font-weight:800}
+  .slot .cap{font-size:12.5px;color:var(--dim);line-height:1.45;max-width:20em}
+  .slot .tag{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;
+    padding:3px 9px;border-radius:99px}
+  .tag.have{color:var(--green);background:rgba(54,208,122,.12);border:1px solid rgba(54,208,122,.35)}
+  .tag.need{color:var(--amber);background:rgba(232,168,31,.12);border:1px solid rgba(232,168,31,.35)}
+  .tag.ill{color:var(--violet);background:rgba(154,123,255,.12);border:1px solid rgba(154,123,255,.35)}
+
+  /* indicator-banner mini illustration (feature 3b) */
+  .indbar{position:absolute;left:10%;right:10%;top:50%;transform:translateY(-50%);
+    background:linear-gradient(90deg,rgba(232,168,31,.95),rgba(232,168,31,.8));color:#1a1206;
+    border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:10px;font-weight:800;
+    box-shadow:0 0 30px rgba(232,168,31,.5);font-size:13px;letter-spacing:.04em}
+  .indbar .ar{font-size:18px;animation:blink 1s steps(1) infinite}
+  @keyframes blink{50%{opacity:.25}}
+  .clusterframe .cap-ill{position:absolute;bottom:14px;left:0;right:0;text-align:center;color:var(--faint);font-size:10.5px}
+  /* call-list illustration (feature 10) */
+  .calllist{position:absolute;inset:16px 18px 30px;display:flex;flex-direction:column;gap:7px;justify-content:center}
+  .cl-title{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);font-weight:800;margin-bottom:2px}
+  .cl-row{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:650;color:#cfd6df;
+    padding:8px 11px;border-radius:9px;background:rgba(255,255,255,.03);border:1px solid transparent}
+  .cl-row.sel{background:rgba(61,123,255,.14);border-color:rgba(61,123,255,.4);color:#fff}
+  .cl-n{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--faint)}
+  .cl-hint{margin-left:auto;font-size:11px;font-weight:800}
+  .cl-hint.grn{color:var(--green)} .cl-hint.red{color:var(--red)}
+
+  /* ---------- band / CTA ---------- */
+  .band{position:relative;margin:30px 0 10px;border-radius:22px;overflow:hidden;
+    background:linear-gradient(135deg,var(--card),var(--panel));border:1px solid var(--line);padding:38px 30px;text-align:center}
+  .band::before{content:"";position:absolute;inset:0;background:
+    radial-gradient(500px 240px at 80% -20%, rgba(255,65,51,.22), transparent 60%),
+    radial-gradient(460px 220px at 15% 120%, var(--glow), transparent 60%);pointer-events:none}
+  .band h2{position:relative;font-size:clamp(22px,3vw,30px);font-weight:800;letter-spacing:-.01em}
+  .band p{position:relative;color:var(--dim);margin:10px auto 0;max-width:34em}
+  .band .cta{position:relative;display:flex;gap:12px;justify-content:center;margin-top:22px;flex-wrap:wrap}
+
+  /* ---------- footer ---------- */
+  footer{border-top:1px solid var(--line);padding:30px 0 40px;margin-top:20px}
+  .frow{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+  .frow img{height:30px;width:auto}
+  html[data-theme="light"] .frow img{filter:none}
+  .fnote{color:var(--faint);font-size:12.5px;margin-top:16px;line-height:1.55;max-width:48em}
+
+  /* ---------- reveal ---------- */
+  .rev{opacity:0;transform:translateY(18px);transition:opacity .7s ease, transform .7s cubic-bezier(.2,.7,.2,1)}
+  .rev.in{opacity:1;transform:none}
+  .rev.fromL{transform:translateX(-26px)} .rev.fromR{transform:translateX(26px)}
+  .rev.fromL.in,.rev.fromR.in{transform:none}
+  html.noanim .rev{opacity:1!important;transform:none!important;transition:none!important}
+  html.noanim .indbar .ar{animation:none}
+  @media (prefers-reduced-motion:reduce){ .rev{opacity:1;transform:none;transition:none} .indbar .ar{animation:none} .counter .fl .sheen{animation:none;display:none} }
+</style>
+</head>
+<body id="top">
+
+<nav class="top" id="nav">
+  <div class="wrap nbar">
+    <a class="brand" href="https://venn-tesh.github.io/RTX-BuckBeak/"><img src="assets/logo.png" alt="RTX BuckBeak by VeNn"></a>
+    <div class="nlinks">
+      <a href="https://venn-tesh.github.io/RTX-BuckBeak/#how" class="hideSm">How it works</a>
+      <a href="https://venn-tesh.github.io/RTX-BuckBeak/#setup" class="hideSm">Setup</a>
+      <a href="https://venn-tesh.github.io/RTX-BuckBeak/#faq" class="hideSm">FAQ</a>
+      <button class="tgl" id="motionBtn" aria-label="Toggle motion" title="Reduce motion">✦</button>
+      <button class="tgl" id="themeBtn" aria-label="Toggle theme" title="Toggle light / dark">◐</button>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow rev">Everything it does</p>
+    <h1 class="rev">Your Apache RTX 300,<br><span class="accent">fully alive</span> on the cluster</h1>
+    <p class="lede rev">From Android Auto on the dash to alerts that watch your back, every ride logged and every refuel tracked. Here is the full tour.</p>
+    <div class="counter rev"><span class="fl"><svg class="fl-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg>Feature list<span class="sheen"></span></span></div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- 1 Android Auto -->
+  <section>
+   <div class="feat">
+    <div class="copy">
+      <div class="fnum rev"><span class="ic">🗺️</span> Feature 01</div>
+      <h2 class="rev">Android Auto, right on your cluster</h2>
+      <p class="body rev">Run Android Auto on your bike's dash while your phone stays <b>locked in your pocket</b>. Pick a destination in Google Maps, hit Start, and <b>Google Maps shows live on the cluster</b>. Choose the two-wheeler route for bike-friendly directions.</p>
+      <p class="steplead rev d1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>Very crucial steps to run Android Auto</p>
+      <ol class="steps rev d1">
+        <li>In BuckBeak, open <b>Settings → Cluster screen mode → Android Auto</b>.</li>
+        <li>Open Android Auto's settings, tap <b>Version</b> 10 times to unlock Developer mode (one time).</li>
+        <li>Tap ⋮ → <b>Start head unit server</b> (redo after each phone reboot).</li>
+        <li>Back in BuckBeak, go to <b>Map → Start AA</b>, pick your destination and ride.</li>
+      </ol>
+    </div>
+    <div class="shotwrap rev fromR">
+      <img class="clustershot" src="assets/cluster-aa.jpg" alt="Google Maps navigation live on the TVS Apache RTX 300 cluster, with live bike data beside it">
+    </div>
+   </div>
+  </section>
+
+  <!-- 2 Auto-connect -->
+  <section>
+   <div class="feat flip">
+    <div class="copy">
+      <div class="fnum rev"><span class="ic">⚡</span> Feature 02</div>
+      <h2 class="rev">Auto-connect, nothing to tap</h2>
+      <p class="body rev">Turn the key and BuckBeak connects on its own, usually within <b>5 to 10 seconds</b>. No app to open, no buttons to press. It picks up right where you left off, and Android Auto resumes automatically as long as the head unit server is still running.</p>
+    </div>
+    <div class="shotwrap rev fromL">
+      <div class="phone"><div class="pscreen">
+        <img class="shot" src="assets/app-pulse.jpg" alt="RTX BuckBeak Pulse card the moment it connects: fuel, range, engine temp, battery, tyre pressures and odometer">
+      </div></div>
+    </div>
+   </div>
+  </section>
+
+  <!-- 3 Alerts -->
+  <section>
+   <div class="feat">
+    <div class="copy">
+      <div class="fnum rev"><span class="ic">🔔</span> Feature 03</div>
+      <h2 class="rev">Alerts that watch your back</h2>
+      <p class="body rev">BuckBeak keeps an eye on the things you can't while riding, and speaks the urgent ones through your headset.</p>
+      <div class="secondary rev d1">
+        <span class="chip">Service due</span>
+        <span class="chip">Engine hot</span>
+        <span class="chip">Fuel low</span>
+        <span class="chip">Low tyre pressure</span>
+        <span class="chip">Tyre sensor battery</span>
+        <span class="chip">Charging check</span>
+        <span class="chip">Battery low</span>
+      </div>
+      <p class="body rev d2">On a low tyre the wheel <b>glows red</b> on the dash. Engine hot, fuel low and low tyre pressure are also <b>spoken aloud</b> through your intercom or Bluetooth headset.</p>
+    </div>
+    <div class="shotwrap cap rev fromR">
+      <div class="phone"><div class="pscreen">
+        <img class="shot" src="assets/alert-tyre.jpg" alt="RTX BuckBeak Insights page with a low-tyre alert and both wheels glowing red">
+      </div></div>
+      <div class="shotcap">Demo: tyre alert set to 35 psi to trigger the warning.</div>
+    </div>
+   </div>
+  </section>
+
+  <!-- 3b Indicator -->
+  <section>
+   <div class="feat flip">
+    <div class="copy">
+      <div class="fnum rev"><span class="ic">🟠</span> Feature 04</div>
+      <h2 class="rev">Indicator-left-on reminder</h2>
+      <p class="body rev">Forgot to cancel your turn signal? If the indicator stays on <b>while you're actually riding</b>, BuckBeak flashes an INDICATOR ON banner on the cluster, beeps, and says "indicator still on" through your headset. It stays <b>quiet at a traffic light</b>, so it only nudges you when it genuinely matters.</p>
+    </div>
+    <div class="shotwrap cap rev fromL">
+      <img class="clustershot" src="assets/cluster-indicator.jpg" alt="INDICATOR ON banner flashing on the TVS Apache RTX 300 cluster during navigation">
+      <div class="shotcap">Fires only while you're actually riding, quiet at a traffic light.</div>
+    </div>
+   </div>
+  </section>
+
+  <!-- 5 Every ride logged -->
+  <section>
+   <div class="feat">
+    <div class="copy">
+      <div class="fnum rev"><span class="ic">📅</span> Feature 05</div>
+      <h2 class="rev">Every ride, logged automatically</h2>
+      <p class="body rev">No start or stop button. BuckBeak saves each ride on its own. The <b>Insights calendar</b> shows your whole month at a glance, total distance, rides and refuels, with every ride and refuel day marked. Tap any highlighted day to open it.</p>
+    </div>
+    <div class="shotwrap cap rev fromR">
+      <img class="clustershot" src="assets/insights-calendar.jpg" alt="RTX BuckBeak Insights calendar with ride and refuel days marked across the month">
+      <div class="shotcap">Highlighted days have a ride or a refuel. Tap one to open it.</div>
+    </div>
+   </div>
+  </section>
+
+  <!-- 6 Day view -->
+  <section>
+   <div class="feat flip">
+    <div class="copy">
+      <div class="fnum rev"><span class="ic">🗺️</span> Feature 06</div>
+      <h2 class="rev">Day view</h2>
+      <p class="body rev">Open a day to see all its rides drawn on one map, <b>colour-coded</b>, with the day's totals. Each ride lists where you went, the time, how long, average speed and km/L. Refuels appear inline, add the exact litres to sharpen mileage.</p>
+    </div>
+    <div class="shotwrap cap rev fromL">
+      <img class="fuelstack" src="assets/app-dayview.jpg" alt="RTX BuckBeak Day view: a day's rides drawn on one coloured map with the ride list below">
+      <div class="shotcap">A whole day on one coloured map, every ride listed below.</div>
+    </div>
+   </div>
+  </section>
+
+  <!-- 7 Ride report -->
+  <section>
+   <div class="feat">
+    <div class="copy">
+      <div class="fnum rev"><span class="ic">📊</span> Feature 07</div>
+      <h2 class="rev">A full report for every ride</h2>
+      <p class="body rev">Tap any ride for the deep dive: an <b>animated route replay</b> with a speed heatmap, a summary of distance and moving-vs-waiting time, and charts for <b>speed, RPM, gear, fuel and tyre pressure</b> across the whole ride. It even estimates your fuel economy by gear and time spent in each gear.</p>
+    </div>
+    <div class="shotwrap cap rev fromR">
+      <img class="fuelstack" src="assets/app-ridereport.jpg" alt="RTX BuckBeak ride report: a speed-heatmap route map, ride summary and charts for speed and RPM">
+      <div class="shotcap">Route replay with a speed heatmap, a summary and full charts.</div>
+    </div>
+   </div>
+  </section>
+
+  <!-- 8 Parked pin -->
+  <section>
+   <div class="feat flip">
+    <div class="copy">
+      <div class="fnum rev"><span class="ic">🅿️</span> Feature 08</div>
+      <h2 class="rev">Walk to my bike</h2>
+      <p class="body rev">Forgot where you parked your beauty? Open the app and tap <b>Walk to my bike</b>. BuckBeak drops a pin the moment you switch off the bike, so you and your bike are never apart for long.</p>
+      <div class="secondary rev d1">
+        <span class="chip">Save my spot now</span>
+        <span class="chip">Save as a place</span>
+      </div>
+    </div>
+    <div class="shotwrap cap rev fromL">
+      <img class="clustershot" src="assets/parked-pin.jpg" alt="RTX BuckBeak Parked pin card with a big Walk to my bike button">
+      <div class="shotcap">The pin drops the moment the bike link ends.</div>
+    </div>
+   </div>
+  </section>
+
+  <!-- 9 Refuel -->
+  <section>
+   <div class="feat">
+    <div class="copy">
+      <div class="fnum rev"><span class="ic">⛽</span> Feature 09</div>
+      <h2 class="rev">Automatic refuel tracking</h2>
+      <p class="body rev">BuckBeak spots <b>every refuel on its own</b>, no logging. It marks the refuel on your calendar and drops a pin on the map where you filled up. Each one shows how far you rode on that tank, your mileage, and an <b>estimated fuel cost</b> at a default Mumbai price you can change to your own rate. Add the litres you pumped and your economy numbers get sharper still.</p>
+    </div>
+    <div class="shotwrap cap rev fromR">
+      <img class="fuelstack" src="assets/app-refuel.jpg" alt="RTX BuckBeak refuel tracking: the running Refuelling summary card above the full auto-detected refuel detail">
+      <div class="shotcap">The running summary and the full auto-detected detail, logged on the day it happened.</div>
+    </div>
+   </div>
+  </section>
+
+  <!-- 10 Calls & call log -->
+  <section>
+   <div class="feat flip">
+    <div class="copy">
+      <div class="fnum rev"><span class="ic">📞</span> Feature 10</div>
+      <h2 class="rev">Take calls and dial, hands on the bars</h2>
+      <p class="body rev">A call comes in, phone or WhatsApp, and it shows on the cluster. <b>Green answers, red rejects</b>, straight from the handlebar. To call someone back, <b>press and hold the Return button twice</b>, about 4 seconds each, to open your recent call list on the dash.</p>
+      <ol class="steps rev d1">
+        <li><b>Green</b> calls the highlighted name (3-second countdown, any press cancels).</li>
+        <li><b>Red</b> steps to the next name, and closes after the last.</li>
+        <li>Shows your <b>6 most recent</b> people, no phone in hand.</li>
+      </ol>
+    </div>
+    <div class="shotwrap rev fromL">
+      <img class="clustershot" src="assets/cluster-calls.jpg" alt="Recent call list on the TVS Apache RTX 300 cluster: green to call the highlighted name, red to step to the next">
+    </div>
+   </div>
+  </section>
+
+  <div class="band rev">
+    <h2>Ready to bring your cluster to life?</h2>
+    <p>Free, personal, and your ride data never leaves your phone.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/VeNn-Tesh/RTX-BuckBeak/releases/latest/download/RTX-BuckBeak-v1.0-beta6.apk">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
+        Get the app</a>
+      <a class="btn" href="https://venn-tesh.github.io/RTX-BuckBeak/#setup">Setup guide</a>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="frow">
+      <a class="brand" href="https://venn-tesh.github.io/RTX-BuckBeak/"><img src="assets/logo.png" alt="RTX BuckBeak by VeNn"></a>
+      <div class="nlinks" style="margin-left:auto;gap:18px">
+        <a href="https://venn-tesh.github.io/RTX-BuckBeak/">Home</a>
+        <a href="https://venn-tesh.github.io/RTX-BuckBeak/#faq">FAQ</a>
+        <a href="https://github.com/VeNn-Tesh/RTX-BuckBeak" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+    <p class="fnote">A personal companion app for the TVS Apache RTX 300. Not affiliated with or endorsed by TVS. All ride data stays on your own phone.</p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var root=document.documentElement;
+
+  // theme
+  var TKEY="bb-theme";
+  try{var s=localStorage.getItem(TKEY); if(s) root.setAttribute("data-theme",s);
+    else if(window.matchMedia && window.matchMedia("(prefers-color-scheme:light)").matches) root.setAttribute("data-theme","light");}catch(e){}
+  function syncMeta(){var m=document.querySelector('meta[name=theme-color]'); if(m) m.setAttribute("content", root.getAttribute("data-theme")==="light"?"#f5f7fa":"#050608");}
+  syncMeta();
+  document.getElementById("themeBtn").addEventListener("click",function(){
+    var n=root.getAttribute("data-theme")==="light"?"dark":"light";
+    root.setAttribute("data-theme",n); try{localStorage.setItem(TKEY,n);}catch(e){} syncMeta();
+  });
+
+  // motion off switch
+  var MKEY="bb-motion", mb=document.getElementById("motionBtn");
+  function applyMotion(off){ root.classList.toggle("noanim",off); mb.classList.toggle("off",off); mb.textContent=off?"✧":"✦"; mb.title=off?"Motion off":"Reduce motion"; }
+  var moff=false; try{moff=localStorage.getItem(MKEY)==="off";}catch(e){}
+  if(window.matchMedia && window.matchMedia("(prefers-reduced-motion:reduce)").matches) moff=true;
+  applyMotion(moff);
+  mb.addEventListener("click",function(){ moff=!moff; applyMotion(moff); try{localStorage.setItem(MKEY,moff?"off":"on");}catch(e){} });
+
+  // nav border on scroll
+  var nav=document.getElementById("nav");
+  function onScroll(){ nav.classList.toggle("on", window.scrollY>8); }
+  onScroll(); window.addEventListener("scroll",onScroll,{passive:true});
+
+  // reveal
+  var revs=[].slice.call(document.querySelectorAll(".rev"));
+  if("IntersectionObserver" in window){
+    var io=new IntersectionObserver(function(es){
+      es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add("in"); io.unobserve(e.target);} });
+    },{threshold:.14, rootMargin:"0px 0px -8% 0px"});
+    revs.forEach(function(el){ io.observe(el); });
+    setTimeout(function(){ revs.forEach(function(el){ el.classList.add("in"); }); }, 1600);
+  } else { revs.forEach(function(el){ el.classList.add("in"); }); }
+
+})();
+</script>
+</body>
+</html>
