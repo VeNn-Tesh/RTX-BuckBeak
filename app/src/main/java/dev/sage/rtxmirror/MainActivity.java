@@ -186,7 +186,7 @@ public final class MainActivity extends Activity {
         head.addView(text("RTX ", 30, true, RED));
         head.addView(text("BuckBeak", 30, true, TXT));
         col.addView(head);
-        col.addView(text("v1.0-beta4  ·  TVS Apache RTX 300 companion", 12, false, DIM));
+        col.addView(text("v1.0-beta5  ·  TVS Apache RTX 300 companion", 12, false, DIM));
 
         // Warnings: only shown when something needs attention
         alertCard = card(col);
@@ -872,7 +872,7 @@ public final class MainActivity extends Activity {
             // Remove view cleanly right after animation ends
             h.postDelayed(() -> {
                 if (rootShell != null) rootShell.removeView(splash);
-            }, 1560);
+            }, 2280);
             splash.play();
         } else {
             applyThemeNow(opt);
