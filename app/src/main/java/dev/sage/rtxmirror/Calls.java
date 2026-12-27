@@ -249,10 +249,17 @@ public final class Calls {
         });
     }
 
+    private static boolean loggedNotifOff = false;
+
     private static void media(int key, String what) {
         if (!musicOn()) return;
         if (!MediaWatch.connected()) {
-            L.i("Music: notification access is OFF — enable RTX BuckBeak in Android Notification access");
+            if (!loggedNotifOff) {
+                loggedNotifOff = true;
+                L.i("Music: notification access is OFF — enable RTX BuckBeak in Android Notification access");
+            }
+        } else {
+            loggedNotifOff = false;
         }
         L.i("Music: " + what + " from the handlebar");
         if (MediaWatch.control(key)) return;

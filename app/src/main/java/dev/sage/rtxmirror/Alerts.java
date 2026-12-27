@@ -33,8 +33,9 @@ public final class Alerts {
         int limit = p.getInt("temp_limit", 110);
         if (tc >= limit) out.add(new A("temp", "Engine hot: " + tc + " °C. Ease off or stop and let it cool.", true));
         // Fuel
+        int fuelLow = p.getInt("fuel_low_km", FUEL_LOW_KM);
         int range = Bike.live() && Bike.rangeKm > 0 ? Bike.rangeKm : p.getInt("snap_range", -1);
-        if (range > 0 && range < FUEL_LOW_KM) out.add(new A("fuel", "Fuel low: about " + range + " km left", range < 20));
+        if (range > 0 && range < fuelLow) out.add(new A("fuel", "Fuel low: about " + range + " km left", range < Math.max(10, fuelLow / 2)));
         // Tyres: live reading, else the last one saved (a slow puncture shows up before the next ride)
         float low = p.getFloat("tyre_low_psi", TYRE_LOW_PSI);
         String[] side = {"Front", "Rear"};
@@ -47,14 +48,16 @@ public final class Alerts {
         }
         // Charging, from the last ride (needs at least a minute above 2500 rpm)
         long fortnight = 14L * 24 * 3600_000;
+        double chargeLow = p.getFloat("charge_low_v", (float) CHARGE_LOW);
+        double battLow = p.getFloat("batt_low_v", (float) BATT_LOW);
         float rv = p.getFloat("run_volts", -1);
         if (rv > 0 && System.currentTimeMillis() - p.getLong("run_volts_t", 0) < fortnight) {
-            if (rv < CHARGE_LOW) out.add(new A("charge", String.format(Locale.US, "Charging looks weak (%.1f V while riding, healthy is 13.8 to 14.4). Get the battery and charging checked.", rv), false));
+            if (rv < chargeLow) out.add(new A("charge", String.format(Locale.US, "Charging looks weak (%.1f V while riding, alert below %.1f V). Get the battery and charging checked.", rv, chargeLow), false));
             else if (rv > CHARGE_HIGH) out.add(new A("charge", String.format(Locale.US, "Charging voltage high (%.1f V). Get the regulator checked.", rv), false));
         }
         float bv = p.getFloat("rest_volts", -1);
-        if (bv > 0 && bv < BATT_LOW && System.currentTimeMillis() - p.getLong("rest_volts_t", 0) < fortnight)
-            out.add(new A("battery", String.format(Locale.US, "Battery low before the last start (%.1f V). A ride of 20 minutes or more helps; if it stays low, check the battery.", bv), false));
+        if (bv > 0 && bv < battLow && System.currentTimeMillis() - p.getLong("rest_volts_t", 0) < fortnight)
+            out.add(new A("battery", String.format(Locale.US, "Battery low before the last start (%.1f V, alert below %.1f V). A ride of 20 minutes or more helps; if it stays low, check the battery.", bv, battLow), false));
         return out;
     }
 

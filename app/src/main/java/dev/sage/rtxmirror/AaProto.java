@@ -115,6 +115,42 @@ final class AaProto {
         return null;
     }
 
+    /** Reads the first length-delimited byte range (sub-message or raw bytes) matching {@code targetField}. */
+    static byte[] readBytes(byte[] buf, int off, int len, int targetField) {
+        int i = off, end = off + len;
+        while (i < end) {
+            long[] tag = nextVarint(buf, i, end);
+            if (tag == null) break;
+            int field = (int) (tag[0] >>> 3);
+            int wire = (int) (tag[0] & 0x07);
+            i = (int) tag[1];
+            if (wire == 0) {
+                long[] val = nextVarint(buf, i, end);
+                if (val == null) break;
+                i = (int) val[1];
+            } else if (wire == 2) {
+                long[] slen = nextVarint(buf, i, end);
+                if (slen == null) break;
+                int start = (int) slen[1];
+                int n = (int) slen[0];
+                if (n < 0 || start + n > end) break;
+                if (field == targetField) {
+                    byte[] copy = new byte[n];
+                    System.arraycopy(buf, start, copy, 0, n);
+                    return copy;
+                }
+                i = start + n;
+            } else if (wire == 5) {
+                i += 4;
+            } else if (wire == 1) {
+                i += 8;
+            } else {
+                break;
+            }
+        }
+        return null;
+    }
+
     private static long[] nextVarint(byte[] buf, int pos, int end) {
         long res = 0;
         int shift = 0;

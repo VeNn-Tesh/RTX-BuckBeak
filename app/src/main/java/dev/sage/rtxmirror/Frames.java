@@ -99,10 +99,20 @@ public final class Frames {
         return f;
     }
 
-    /** Fixed init frame the cluster expects after connect (type 0x7E). No checksum. */
-    public static byte[] initDate() {
+    /** Init frame (type 0x7E). Keeps handshake flags f[2]=2, f[7]=1; uses rider's saved birthday (defaults to 8 Jan, VeNn's birthday). No checksum. */
+    public static byte[] initDate(android.content.Context ctx) {
+        int day = 8, month = 1;
+        if (ctx != null) {
+            android.content.SharedPreferences p = ctx.getSharedPreferences("p", android.content.Context.MODE_PRIVATE);
+            int d = p.getInt("bday_day", 0);
+            int m = p.getInt("bday_month", 0);
+            if (d >= 1 && d <= 31 && m >= 1 && m <= 12) {
+                day = d;
+                month = m;
+            }
+        }
         byte[] f = new byte[LEN];
-        f[0] = 0x5B; f[1] = 0x7E; f[2] = 2; f[3] = 27; f[4] = 11; f[7] = 1; f[19] = (byte) 0xFF;
+        f[0] = 0x5B; f[1] = 0x7E; f[2] = 2; f[3] = (byte) day; f[4] = (byte) month; f[7] = 1; f[19] = (byte) 0xFF;
         return scramble(f);
     }
 

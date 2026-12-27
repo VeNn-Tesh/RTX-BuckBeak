@@ -7,6 +7,7 @@ import android.graphics.SurfaceTexture;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.TextureView;
@@ -27,7 +28,9 @@ final class AaMapCard {
     private final Activity activity;
     private final LinearLayout card;
     private final TextView badge;
-    private final TextView overlayMsg;
+    private final LinearLayout serverOverlay;
+    private final TextView overlayTitle, overlayBody;
+    private final Button overlayOpenBtn;
     private final TextureView tv;
     private final Button startBtn;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -38,6 +41,7 @@ final class AaMapCard {
     private boolean visibleOnScreen = false;
     private boolean startedStandalone = false;
     private boolean suppressedByDialog = false;
+    private long restartLockedUntilMs = 0;
 
     @SuppressLint("ClickableViewAccessibility")
     AaMapCard(Activity a, Runnable onCropClicked) {
@@ -94,16 +98,31 @@ final class AaMapCard {
         });
         stage.addView(tv, new FrameLayout.LayoutParams(-1, -1));
 
-        overlayMsg = new TextView(a);
-        overlayMsg.setText("Tap Start AA to control Android Auto here");
-        overlayMsg.setTextColor(Color.rgb(200, 205, 214));
-        overlayMsg.setTextSize(13);
-        overlayMsg.setGravity(Gravity.CENTER);
-        overlayMsg.setPadding(dp(16), 0, dp(16), 0);
-        stage.addView(overlayMsg, new FrameLayout.LayoutParams(-1, -1));
+        serverOverlay = new LinearLayout(a);
+        serverOverlay.setOrientation(LinearLayout.VERTICAL);
+        serverOverlay.setGravity(Gravity.CENTER);
+        serverOverlay.setPadding(dp(14), dp(12), dp(14), dp(12));
+        serverOverlay.setBackgroundColor(Color.argb(232, 12, 15, 22));
+        overlayTitle = new TextView(a);
+        overlayTitle.setText("Head unit server off");
+        overlayTitle.setTextColor(Color.rgb(248, 113, 113));
+        overlayTitle.setTextSize(14);
+        overlayTitle.getPaint().setFakeBoldText(true);
+        overlayTitle.setGravity(Gravity.CENTER);
+        serverOverlay.addView(overlayTitle);
+        overlayBody = new TextView(a);
+        overlayBody.setText("Tap Version ~10× → Developer settings → Start head unit server.");
+        overlayBody.setTextColor(Color.rgb(206, 212, 224));
+        overlayBody.setTextSize(11.5f);
+        overlayBody.setGravity(Gravity.CENTER);
+        overlayBody.setPadding(0, dp(4), 0, dp(8));
+        serverOverlay.addView(overlayBody);
+        overlayOpenBtn = pill("Open Android Auto", Color.rgb(185, 56, 56), v -> AaReceiver.openAndroidAutoApp(activity));
+        serverOverlay.addView(overlayOpenBtn, new LinearLayout.LayoutParams(-2, -2));
+        stage.addView(serverOverlay, new FrameLayout.LayoutParams(-1, -1));
         card.addView(stage, new LinearLayout.LayoutParams(-1, -2));
 
-        // Control row: Start/Stop + Back + Home + Crop
+        // Control row: Start/Stop/Open AA + Back + Home + Crop
         LinearLayout controls = new LinearLayout(a);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
@@ -112,11 +131,14 @@ final class AaMapCard {
 
         startBtn = pill("Start AA", Color.rgb(34, 80, 175), v -> {
             if (AaReceiver.activePacer != null) {
-                // Clean one-tap restart while streaming on the bike
+                long now = SystemClock.elapsedRealtime();
+                if (now < restartLockedUntilMs) return;
+                restartLockedUntilMs = now + 3000;
                 v.setEnabled(false);
+                v.setAlpha(0.6f);
                 if (v instanceof Button) ((Button) v).setText("Restarting...");
                 Link.get(activity).restartVideo("user tapped Restart AA");
-                h.postDelayed(this::refresh, 800);
+                h.postDelayed(this::refresh, 3100);
                 return;
             }
             if (AaReceiver.running) {
@@ -127,12 +149,30 @@ final class AaMapCard {
             }
             refresh();
         });
-        controls.addView(startBtn, weight(0, 1.25f));
-        controls.addView(pill("Back", Color.rgb(34, 38, 46), v -> AaReceiver.sendKeyTap(4)), weight(6, 0.85f));
-        controls.addView(pill("Home", Color.rgb(34, 38, 46), v -> AaReceiver.sendKeyTap(3)), weight(6, 0.85f));
+        controls.addView(startBtn, weight(0, 1.35f));
+        controls.addView(pill("Back", Color.rgb(34, 38, 46), v -> AaReceiver.sendKeyTap(4)), weight(6, 0.8f));
+        controls.addView(pill("Home", Color.rgb(34, 38, 46), v -> AaReceiver.sendKeyTap(3)), weight(6, 0.8f));
         controls.addView(pill("Crop", Color.rgb(34, 38, 46), v -> {
             if (onCropClicked != null) onCropClicked.run();
-        }), weight(6, 0.85f));
+        }), weight(6, 0.8f));
+
+        // Helpful row: Search in Google Maps (keeps live touch working on the preview above)
+        LinearLayout searchRow = new LinearLayout(a);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(-1, -2);
+        srp.topMargin = dp(8);
+        TextView tip = new TextView(a);
+        tip.setText("Touch pans/zooms map · To type, pick two-wheeler mode:");
+        tip.setTextColor(Color.rgb(150, 158, 174));
+        tip.setTextSize(11);
+        searchRow.addView(tip, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button gmBtn = pill("Search in Maps", Color.rgb(34, 42, 54), v -> AaReceiver.openGoogleMaps(activity));
+        gmBtn.setTextSize(11.5f);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, -2);
+        glp.leftMargin = dp(6);
+        searchRow.addView(gmBtn, glp);
+        card.addView(searchRow, srp);
 
         tv.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override public void onSurfaceTextureAvailable(SurfaceTexture st, int width, int height) {
@@ -163,7 +203,9 @@ final class AaMapCard {
             }
 
             @Override public void onSurfaceTextureUpdated(SurfaceTexture st) {
-                if (overlayMsg.getVisibility() != View.GONE) overlayMsg.setVisibility(View.GONE);
+                if (AaReceiver.videoLive() && serverOverlay.getVisibility() != View.GONE) {
+                    serverOverlay.setVisibility(View.GONE);
+                }
             }
         });
     }
@@ -238,41 +280,66 @@ final class AaMapCard {
         if (card.getVisibility() != View.VISIBLE) return;
         boolean bikeStreaming = (AaReceiver.activePacer != null);
         boolean active = AaReceiver.running;
+        boolean live = AaReceiver.videoLive();
+        int st = AaReceiver.serverState;
+        boolean debounceLocked = SystemClock.elapsedRealtime() < restartLockedUntilMs;
 
-        if (bikeStreaming) {
-            if (active) {
-                badge.setText("● On cluster");
-                badge.setTextColor(Color.rgb(74, 222, 128));
-            } else {
-                badge.setText("● Reconnecting...");
-                badge.setTextColor(Color.rgb(251, 191, 36));
-            }
-            startBtn.setText("Restart AA");
-            startBtn.setEnabled(true);
-            startBtn.setAlpha(1f);
-            attachIfAllowed();
-        } else if (active) {
-            badge.setText("● Live");
+        if (live) {
+            badge.setText(bikeStreaming ? "● Live · On cluster" : "● Live");
             badge.setTextColor(Color.rgb(74, 222, 128));
-            startBtn.setText("Stop AA");
-            startBtn.setEnabled(true);
-            startBtn.setAlpha(1f);
-        } else {
-            badge.setText("● Off");
-            badge.setTextColor(Color.rgb(155, 162, 175));
-            startBtn.setText("Start AA");
+            serverOverlay.setVisibility(View.GONE);
+            startBtn.setText(bikeStreaming ? (debounceLocked ? "Restarting..." : "Restart AA") : "Stop AA");
+            startBtn.setEnabled(!debounceLocked);
+            startBtn.setAlpha(debounceLocked ? 0.6f : 1f);
+            if (bikeStreaming) attachIfAllowed();
+        } else if (st == AaReceiver.SERVER_STUCK) {
+            badge.setText("● AA server stuck");
+            badge.setTextColor(Color.rgb(251, 191, 36));
+            overlayTitle.setText("Android Auto server is stuck");
+            overlayTitle.setTextColor(Color.rgb(251, 191, 36));
+            overlayBody.setText("Open Android Auto → Developer settings → Stop & Start head unit server.");
+            overlayOpenBtn.setVisibility(View.VISIBLE);
+            serverOverlay.setVisibility(View.VISIBLE);
+            startBtn.setText(bikeStreaming ? (debounceLocked ? "Restarting..." : "Restart AA") : "Start AA");
+            startBtn.setEnabled(!debounceLocked);
+            startBtn.setAlpha(debounceLocked ? 0.6f : 1f);
+            if (bikeStreaming) attachIfAllowed();
+        } else if (st == AaReceiver.SERVER_OFF && !active) {
+            badge.setText("● Head unit server off");
+            badge.setTextColor(Color.rgb(248, 113, 113));
+            overlayTitle.setText("Head unit server off");
+            overlayTitle.setTextColor(Color.rgb(248, 113, 113));
+            overlayBody.setText("1. Open Android Auto  2. Tap Version ~10×\n3. Developer settings → Start head unit server");
+            overlayOpenBtn.setVisibility(View.VISIBLE);
+            serverOverlay.setVisibility(View.VISIBLE);
+            startBtn.setText("Retry AA");
             startBtn.setEnabled(true);
             startBtn.setAlpha(1f);
             startedStandalone = false;
-        }
-
-        boolean showMsg = !active && !bikeStreaming;
-        overlayMsg.setVisibility(showMsg ? View.VISIBLE : View.GONE);
-        if (showMsg) {
-            String st = AaReceiver.status;
-            overlayMsg.setText((st == null || st.equals("Stopped."))
-                    ? "Tap Start AA to preview & control Android Auto here"
-                    : st);
+        } else if (st == AaReceiver.SERVER_UNKNOWN && !active) {
+            badge.setText("● Ready");
+            badge.setTextColor(Color.rgb(155, 162, 175));
+            overlayTitle.setText("Android Auto preview");
+            overlayTitle.setTextColor(Color.WHITE);
+            overlayBody.setText("Tap Start AA to preview & control Android Auto here.");
+            overlayOpenBtn.setVisibility(View.GONE);
+            serverOverlay.setVisibility(View.VISIBLE);
+            startBtn.setText(bikeStreaming ? (debounceLocked ? "Restarting..." : "Restart AA") : "Start AA");
+            startBtn.setEnabled(!debounceLocked);
+            startBtn.setAlpha(debounceLocked ? 0.6f : 1f);
+            startedStandalone = false;
+        } else {
+            badge.setText("● Connecting...");
+            badge.setTextColor(Color.rgb(251, 191, 36));
+            overlayTitle.setText("Connecting to Android Auto...");
+            overlayTitle.setTextColor(Color.rgb(251, 191, 36));
+            overlayBody.setText("Waiting for video from 127.0.0.1:5277");
+            overlayOpenBtn.setVisibility(View.GONE);
+            serverOverlay.setVisibility(View.VISIBLE);
+            startBtn.setText(bikeStreaming ? (debounceLocked ? "Restarting..." : "Restart AA") : "Stop AA");
+            startBtn.setEnabled(!debounceLocked);
+            startBtn.setAlpha(debounceLocked ? 0.6f : 1f);
+            if (bikeStreaming) attachIfAllowed();
         }
     }
 

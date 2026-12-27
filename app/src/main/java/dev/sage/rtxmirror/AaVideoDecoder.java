@@ -63,11 +63,29 @@ final class AaVideoDecoder {
                 }, new Handler(sinkThread.getLooper()));
                 activeSurface = sinkReader.getSurface();
             }
-            initCodec(DEFAULT_W, DEFAULT_H);
+            Exception lastErr = null;
+            int maxTries = externalSurface != null ? 4 : 1;
+            for (int attempt = 1; attempt <= maxTries; attempt++) {
+                try {
+                    initCodec(DEFAULT_W, DEFAULT_H);
+                    lastErr = null;
+                    break;
+                } catch (Exception e) {
+                    lastErr = e;
+                    try { if (codec != null) { codec.release(); } } catch (Exception ignored) {}
+                    codec = null;
+                    started = false;
+                    if (attempt < maxTries) {
+                        L.i("AA video: decoder init attempt " + attempt + " failed (" + e.getClass().getSimpleName() + "), retrying...");
+                        try { Thread.sleep(250); } catch (InterruptedException ie) { break; }
+                    }
+                }
+            }
+            if (lastErr != null) throw lastErr;
             lastLogMs = SystemClock.elapsedRealtime();
         } catch (Exception e) {
             errors++;
-            L.i("AA video: decoder init failed: " + e.getMessage());
+            L.i("AA video: decoder init failed: " + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
     }
 

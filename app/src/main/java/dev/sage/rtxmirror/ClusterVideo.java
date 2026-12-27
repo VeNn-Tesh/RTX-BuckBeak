@@ -57,7 +57,7 @@ public final class ClusterVideo {
         int t = (int) ts;
         for (int k = 0; k < n; k++) {
             int off = k * CHUNK, m = Math.min(CHUNK, data.length - off);
-            int se = k == 0 ? 0x80 : (k == n - 1 ? 0x40 : 0);
+            int se = (k == 0 ? 0x80 : 0) | (k == n - 1 ? 0x40 : 0);
             byte[] p = new byte[14 + m];
             p[0] = (byte) 0x80; p[1] = 96;
             p[2] = (byte) (seq >> 8); p[3] = (byte) seq; seq = (seq + 1) & 0xFFFF;

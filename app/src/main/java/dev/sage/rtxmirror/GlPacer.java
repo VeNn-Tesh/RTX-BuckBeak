@@ -46,6 +46,11 @@ public final class GlPacer {
         this.previewSurf = s;
     }
 
+    public boolean hasPreviewSurface() {
+        Surface s = previewSurf;
+        return s != null && s.isValid();
+    }
+
     public GlPacer(Surface encoderInput, int w, int h, int fps, int srcW, int srcH) {
         this.encoderInput = encoderInput; this.w = w; this.h = h; this.fps = fps; this.srcW = srcW; this.srcH = srcH;
     }
@@ -117,6 +122,8 @@ public final class GlPacer {
             int callH = 0;
             String lastCallSig = "";
             int introTexId = 0;
+            int msgTexId = 0;
+            int lastMsgState = -1;
             long introStartMs = 0;
             boolean introDone = false;
             boolean ovReady = false;
@@ -140,6 +147,9 @@ public final class GlPacer {
                 boolean isAa = (AaReceiver.activePacer == this);
                 android.content.Context ctxApp = RtxApp.ctx;
                 long nowUp = SystemClock.uptimeMillis();
+                int aaState = isAa ? AaReceiver.serverState : AaReceiver.SERVER_LIVE;
+                boolean wantAaMsg = isAa && !AaReceiver.videoLive()
+                        && (aaState == AaReceiver.SERVER_OFF || aaState == AaReceiver.SERVER_STUCK);
                 int introMode = (isAa && !introDone && ctxApp != null) ? ClusterIntro.mode(ctxApp) : ClusterIntro.MODE_OFF;
                 if (introMode != ClusterIntro.MODE_OFF && introStartMs == 0 && introArmed && nowUp >= introTriggerAtMs) {
                     introStartMs = nowUp;
@@ -147,12 +157,12 @@ public final class GlPacer {
                 }
                 boolean wantIntro = introMode != ClusterIntro.MODE_OFF && introStartMs > 0 && (nowUp - introStartMs) < ClusterIntro.DURATION_MS;
                 if (introMode != ClusterIntro.MODE_OFF && introStartMs > 0 && !wantIntro) introDone = true;
-                boolean wantRpm = isAa && !wantIntro && ctxApp != null && AaHud.anyRpm(ctxApp);
-                boolean wantStat = isAa && !wantIntro && ctxApp != null && AaHud.anyStat(ctxApp);
+                boolean wantRpm = isAa && !wantIntro && !wantAaMsg && ctxApp != null && AaHud.anyRpm(ctxApp);
+                boolean wantStat = isAa && !wantIntro && !wantAaMsg && ctxApp != null && AaHud.anyStat(ctxApp);
                 boolean wantInd = !wantIntro && IndicatorWatch.banner;
                 boolean wantCalls = isAa && !wantIntro && Calls.uiVisible();
 
-                if (wantIntro || wantRpm || wantStat || wantInd || wantCalls) {
+                if (wantIntro || wantAaMsg || wantRpm || wantStat || wantInd || wantCalls) {
                     if (!ovReady) {
                         ovProg = program(
                                 "attribute vec4 aPos; attribute vec2 aTex; varying vec2 v;\n"
@@ -162,12 +172,13 @@ public final class GlPacer {
                         ovTex = GLES20.glGetAttribLocation(ovProg, "aTex");
                         ovTexIds[0] = makeIndicatorTex(true);
                         ovTexIds[1] = makeIndicatorTex(false);
-                        int[] hid = new int[4];
-                        GLES20.glGenTextures(4, hid, 0);
+                        int[] hid = new int[5];
+                        GLES20.glGenTextures(5, hid, 0);
                         rpmTexId = hid[0];
                         statTexId = hid[1];
                         callTexId = hid[2];
                         introTexId = hid[3];
+                        msgTexId = hid[4];
                         for (int tid : hid) {
                             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tid);
                             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
@@ -262,6 +273,18 @@ public final class GlPacer {
                     } else {
                         lastCallSig = "";
                     }
+                    if (wantAaMsg) {
+                        if (lastMsgState != aaState) {
+                            lastMsgState = aaState;
+                            android.graphics.Bitmap mbm = makeAaMsgBitmap(w, h, aaState == AaReceiver.SERVER_STUCK);
+                            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, msgTexId);
+                            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, mbm, 0);
+                            mbm.recycle();
+                        }
+                        GLES20.glViewport(0, 0, w, h);
+                        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, msgTexId);
+                        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+                    }
                     if (wantIntro) {
                         float tNorm = Math.min(1f, (SystemClock.uptimeMillis() - introStartMs) / (float) ClusterIntro.DURATION_MS);
                         android.graphics.Bitmap ibm = ClusterIntro.render(introMode, tNorm, ctxApp, false);
@@ -326,6 +349,7 @@ public final class GlPacer {
                 if (statTexId != 0) try { GLES20.glDeleteTextures(1, new int[]{statTexId}, 0); } catch (Exception ignored) {}
                 if (callTexId != 0) try { GLES20.glDeleteTextures(1, new int[]{callTexId}, 0); } catch (Exception ignored) {}
                 if (introTexId != 0) try { GLES20.glDeleteTextures(1, new int[]{introTexId}, 0); } catch (Exception ignored) {}
+                if (msgTexId != 0) try { GLES20.glDeleteTextures(1, new int[]{msgTexId}, 0); } catch (Exception ignored) {}
                 try { GLES20.glDeleteProgram(ovProg); } catch (Exception ignored) {}
             }
             if (pvEgl != EGL14.EGL_NO_SURFACE) {
@@ -366,6 +390,29 @@ public final class GlPacer {
         GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bm, 0);
         bm.recycle();
         return id[0];
+    }
+
+    private static android.graphics.Bitmap makeAaMsgBitmap(int w, int h, boolean stuck) {
+        android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(bm);
+        c.drawColor(android.graphics.Color.rgb(12, 15, 22));
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setTextAlign(android.graphics.Paint.Align.CENTER);
+        p.setColor(stuck ? android.graphics.Color.rgb(251, 191, 36) : android.graphics.Color.rgb(248, 113, 113));
+        p.setTextSize(26f);
+        p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        c.drawText(stuck ? "AA Server Stuck" : "Android Auto Off", w / 2f, h / 2f - 22f, p);
+        p.setColor(android.graphics.Color.rgb(220, 226, 236));
+        p.setTextSize(19f);
+        p.setTypeface(android.graphics.Typeface.DEFAULT);
+        if (stuck) {
+            c.drawText("Stop & Start head unit server", w / 2f, h / 2f + 14f, p);
+            c.drawText("in AA dev settings on your phone", w / 2f, h / 2f + 40f, p);
+        } else {
+            c.drawText("Start head unit server", w / 2f, h / 2f + 14f, p);
+            c.drawText("on your phone", w / 2f, h / 2f + 40f, p);
+        }
+        return bm;
     }
 
     private static int program(String vs, String fs) {

@@ -40,9 +40,9 @@ public final class AaReceiver {
         c.getSharedPreferences("p", Context.MODE_PRIVATE).edit().putBoolean("aa_mode", on).apply();
     }
 
-    /** Display density advertised to Android Auto (190 dpi gives Coolwalk's right vertical rail on 800x480). */
+    /** Display density advertised to Android Auto (160 dpi keeps AA's built-in on-screen keyboard usable on 800x480). */
     static int dpi(Context c) {
-        return c.getSharedPreferences("p", Context.MODE_PRIVATE).getInt("aa_dpi", 190);
+        return c.getSharedPreferences("p", Context.MODE_PRIVATE).getInt("aa_dpi", 160);
     }
 
     static void setDpi(Context c, int d) {
@@ -102,6 +102,7 @@ public final class AaReceiver {
     private static final int CH_AUDIO_SYSTEM = 5;
     private static final int CH_AUDIO_MEDIA = 6;
     private static final int CH_MIC = 7;
+    private static final int CH_NAV = 8;
 
     // Common / control message IDs
     private static final int MSG_SVC_DISC_REQ = 0x0005;
@@ -140,6 +141,10 @@ public final class AaReceiver {
     private static final java.util.concurrent.ExecutorService inputExec =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "aa-input"));
 
+    public static final int SERVER_UNKNOWN = -1, SERVER_OFF = 0, SERVER_CONNECTING = 1, SERVER_LIVE = 2, SERVER_STUCK = 3;
+    public static volatile int serverState = SERVER_UNKNOWN;
+    private static volatile int consecutiveTimeouts = 0;
+
     public static volatile String status = "Stopped.";
     public static volatile boolean running = false;
     private static final Object sessionLock = new Object();
@@ -155,6 +160,77 @@ public final class AaReceiver {
     private static final java.util.Map<Integer, Integer> audioSessions = new java.util.concurrent.ConcurrentHashMap<>();
     private static volatile long acksSent = 0, pings = 0;
 
+    public static boolean videoLive() {
+        AaVideoDecoder d = activeDecoder;
+        boolean live = running && d != null && d.getDecodedFrames() > 0;
+        if (live && serverState != SERVER_LIVE) {
+            serverState = SERVER_LIVE;
+            consecutiveTimeouts = 0;
+        }
+        return live;
+    }
+
+    /** Quick TCP probe to check if Android Auto's head unit server is listening on 127.0.0.1:5277. */
+    public static boolean probeServer(int timeoutMs) {
+        try (java.net.Socket s = new java.net.Socket()) {
+            s.connect(new java.net.InetSocketAddress(HOST, PORT), timeoutMs);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    static void openAndroidAutoApp(Context c) {
+        // Launch AA's DefaultSettingsActivity directly (Android 10+ has no launcher icon for gearhead).
+        String[] activities = {
+                "com.google.android.projection.gearhead.companion.settings.DefaultSettingsActivity",
+                "com.google.android.projection.gearhead.companion.settings.SettingsActivity"
+        };
+        for (String cls : activities) {
+            try {
+                android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW);
+                i.setComponent(new android.content.ComponentName("com.google.android.projection.gearhead", cls));
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(i);
+                return;
+            } catch (Exception ignored) {}
+        }
+        try {
+            android.content.Intent i = c.getPackageManager().getLaunchIntentForPackage("com.google.android.projection.gearhead");
+            if (i != null) {
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(i);
+                return;
+            }
+        } catch (Exception ignored) {}
+        try {
+            android.content.Intent s = new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:com.google.android.projection.gearhead"));
+            s.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(s);
+        } catch (Exception e) {
+            L.i("AA: could not open Android Auto (" + e.getMessage() + ")");
+        }
+    }
+
+    static void openGoogleMaps(Context c) {
+        try {
+            android.content.Intent i = c.getPackageManager().getLaunchIntentForPackage("com.google.android.apps.maps");
+            if (i != null) {
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(i);
+                return;
+            }
+        } catch (Exception ignored) {}
+        try {
+            android.content.Intent g = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0"));
+            g.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(g);
+        } catch (Exception e) {
+            L.i("AA: could not open Google Maps (" + e.getMessage() + ")");
+        }
+    }
+
     public static void start(Context c, Runnable listener) {
         start(c, null, listener);
     }
@@ -162,9 +238,14 @@ public final class AaReceiver {
     public static void start(Context c, Surface targetSurface, Runnable listener) {
         final int myGen;
         final long waitMs;
+        final Thread prevWorker;
+        final AaVideoDecoder prevDec;
         synchronized (sessionLock) {
             if (running) return;
             running = true;
+            prevWorker = worker;
+            prevDec = activeDecoder;
+            activeDecoder = null;
             myGen = ++sessionGen;
             onChange = listener;
             sessionId = -1;
@@ -178,6 +259,13 @@ public final class AaReceiver {
         Context app = c.getApplicationContext();
         worker = new Thread(() -> {
             try {
+                // Ensure the previous worker/decoder has completely released the shared Surface before starting.
+                if (prevWorker != null && prevWorker != Thread.currentThread() && prevWorker.isAlive()) {
+                    try { prevWorker.join(1200); } catch (InterruptedException ignored) {}
+                }
+                if (prevDec != null) {
+                    try { prevDec.release(); } catch (Exception ignored) {}
+                }
                 if (waitMs > 0) {
                     say("Waiting briefly for Android Auto to reset...");
                     try { Thread.sleep(waitMs); } catch (InterruptedException ignored) {}
@@ -185,7 +273,20 @@ public final class AaReceiver {
                 if (!running || myGen != sessionGen) return;
                 runSession(app, targetSurface);
             } catch (Exception e) {
-                if (running && myGen == sessionGen) say("Stopped: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                if (running && myGen == sessionGen) {
+                    if (e instanceof SocketTimeoutException) {
+                        consecutiveTimeouts++;
+                        if (consecutiveTimeouts >= 2) {
+                            serverState = SERVER_STUCK;
+                            say("AA server stuck — Stop & Start head unit server in AA dev settings.");
+                        } else {
+                            serverState = SERVER_CONNECTING;
+                            say("Stopped: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                        }
+                    } else {
+                        say("Stopped: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                    }
+                }
             } finally {
                 AaVideoDecoder d;
                 AaTransport t;
@@ -200,6 +301,8 @@ public final class AaReceiver {
                         activeTransport = null;
                         running = false;
                         lastCloseMs = android.os.SystemClock.elapsedRealtime();
+                        AaNav.reset();
+                        if (serverState == SERVER_LIVE) serverState = SERVER_CONNECTING;
                     }
                     cb = isCurrent ? onChange : null;
                 }
@@ -222,16 +325,28 @@ public final class AaReceiver {
 
     public static void stop() {
         final AaTransport t;
+        final AaVideoDecoder d;
+        final boolean wasActive;
         synchronized (sessionLock) {
+            wasActive = running || activeTransport != null || activeDecoder != null || tOrAlive(worker);
             running = false;
             sessionGen++;
             t = activeTransport;
             activeTransport = null;
+            d = activeDecoder;
+            activeDecoder = null;
+            if (wasActive) {
+                serverState = SERVER_UNKNOWN;
+                consecutiveTimeouts = 0;
+            }
         }
-        if (t != null) {
-            new Thread(() -> sendShutdownAndClose(t), "aa-stop").start();
+        if (t != null || d != null) {
+            new Thread(() -> {
+                if (t != null) sendShutdownAndClose(t);
+                if (d != null) d.release();
+            }, "aa-stop").start();
         }
-        say("Stopped.");
+        if (wasActive) say("Stopped.");
     }
 
     public static void stopAndWait(long timeoutMs) {
@@ -240,7 +355,7 @@ public final class AaReceiver {
         final AaVideoDecoder d;
         synchronized (sessionLock) {
             w = worker;
-            boolean wasActive = running || tOrAlive(w);
+            boolean wasActive = running || tOrAlive(w) || activeTransport != null;
             if (!wasActive) return;
             running = false;
             sessionGen++;
@@ -248,6 +363,8 @@ public final class AaReceiver {
             activeTransport = null;
             d = activeDecoder;
             activeDecoder = null;
+            serverState = SERVER_UNKNOWN;
+            consecutiveTimeouts = 0;
         }
         if (t != null) {
             Thread sd = new Thread(() -> sendShutdownAndClose(t), "aa-stop-sync");
@@ -350,11 +467,14 @@ public final class AaReceiver {
     }
 
     private static void runSession(Context app, Surface targetSurface) throws Exception {
+        serverState = SERVER_CONNECTING;
         say("Connecting to " + HOST + ":" + PORT + "...");
         AaTransport tr;
         try {
             tr = AaTransport.connect(HOST, PORT, 3000, 10_000);
         } catch (Exception e) {
+            serverState = SERVER_OFF;
+            consecutiveTimeouts = 0;
             say("No head unit server on " + HOST + ":" + PORT + ". In Android Auto dev settings: Start head unit server.");
             return;
         }
@@ -494,6 +614,12 @@ public final class AaReceiver {
                             .msg(13, new AaProto.Writer().varint(1, 0))
                             .build();
                     tr.sendEncrypted(CH_SENSOR, false, MSG_SENSOR_EVENT_IND, drv);
+                } else if (type == 7) {
+                    boolean parked = !Bike.fresh() || Bike.speedKmh < 2;
+                    byte[] pb = new AaProto.Writer()
+                            .msg(7, new AaProto.Writer().bool(1, parked))
+                            .build();
+                    tr.sendEncrypted(CH_SENSOR, false, MSG_SENSOR_EVENT_IND, pb);
                 } else if (type == 10) {
                     byte[] night = new AaProto.Writer()
                             .msg(10, new AaProto.Writer().bool(1, false))
@@ -604,6 +730,11 @@ public final class AaReceiver {
             return;
         }
 
+        if (ch == CH_NAV) {
+            AaNav.onMessage(id, p, 2, Math.max(0, p.length - 2));
+            return;
+        }
+
         if (ch == CH_INPUT) {
             if (id == 0x8002) { // KeyBindingRequest -> KeyBindingResponse {status: 0}
                 tr.sendEncrypted(CH_INPUT, false, 0x8003, new AaProto.Writer().varint(1, 0).build());
@@ -650,9 +781,10 @@ public final class AaReceiver {
     }
 
     private static byte[] buildServiceDiscoveryResponse(int densityDpi) {
-        // Sensor service: driving status (13) + night mode (10)
+        // Sensor service: driving status (13) + parking brake (7, parked-only keyboard unlock) + night mode (10)
         AaProto.Writer sensorSvc = new AaProto.Writer()
                 .msg(1, new AaProto.Writer().varint(1, 13))
+                .msg(1, new AaProto.Writer().varint(1, 7))
                 .msg(1, new AaProto.Writer().varint(1, 10));
 
         // Video sink service: H.264 BP (3), 800x480 (1), 30 fps (2)
@@ -669,7 +801,7 @@ public final class AaReceiver {
                 .bool(5, true) // available_while_in_call
                 .varint(6, 0); // DISPLAY_TYPE_MAIN
 
-        // Minimal input service (touchscreen + basic keys)
+        // Minimal input service (touchscreen + basic keys + SEARCH)
         AaProto.Writer inputSvc = new AaProto.Writer()
                 .varint(1, 3)  // HOME
                 .varint(1, 4)  // BACK
@@ -680,6 +812,7 @@ public final class AaReceiver {
                 .varint(1, 21) // DPAD_LEFT
                 .varint(1, 22) // DPAD_RIGHT
                 .varint(1, 23) // DPAD_CENTER
+                .varint(1, 84) // KEYCODE_SEARCH
                 .msg(2, new AaProto.Writer()
                         .varint(1, 800)
                         .varint(2, 480)
@@ -693,6 +826,7 @@ public final class AaReceiver {
                         .varint(2, 16)
                         .varint(3, 1));
 
+        String appVer = RtxApp.ctx != null ? OtaUpdater.currentVersion(RtxApp.ctx) : "1.0-beta7";
         AaProto.Writer huInfo = new AaProto.Writer()
                 .str(1, "TVS")
                 .str(2, "Apache RTX 300")
@@ -700,14 +834,19 @@ public final class AaReceiver {
                 .str(4, "rtx-buckbeak-moto")
                 .str(5, "Sage")
                 .str(6, "BuckBeak")
-                .str(7, "1.0-beta5")
-                .str(8, "1.0-beta5")
+                .str(7, appVer)
+                .str(8, appVer)
                 .varint(9, 3); // vehicle_type = 3 (motorcycle / two-wheeler)
+
+        AaProto.Writer navSvc = new AaProto.Writer()
+                .varint(1, 1000) // minimum_interval_ms
+                .varint(2, 2);   // InstrumentClusterType.ENUM (structured turn + distance + ETA)
 
         return new AaProto.Writer()
                 .msg(1, new AaProto.Writer().varint(1, CH_SENSOR).msg(2, sensorSvc))
                 .msg(1, new AaProto.Writer().varint(1, CH_VIDEO).msg(3, videoSvc))
                 .msg(1, new AaProto.Writer().varint(1, CH_INPUT).msg(4, inputSvc))
+                .msg(1, new AaProto.Writer().varint(1, CH_NAV).msg(8, navSvc))
                 // Intentionally omit audio sink (4,5,6) and mic (7) so Android keeps routing
                 // music, calls, and nav voice straight to Bluetooth (Meta glasses / helmet intercom).
                 .str(2, "TVS")
@@ -717,8 +856,8 @@ public final class AaReceiver {
                 .varint(6, 1) // RIGHT driver position
                 .str(7, "Sage")
                 .str(8, "BuckBeak")
-                .str(9, "1.0-beta5")
-                .str(10, "1.0-beta5")
+                .str(9, appVer)
+                .str(10, appVer)
                 .bool(11, false)
                 .bool(12, false)
                 .msg(17, huInfo)

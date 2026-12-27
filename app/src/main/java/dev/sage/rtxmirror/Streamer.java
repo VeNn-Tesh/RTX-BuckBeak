@@ -29,9 +29,9 @@ public final class Streamer {
         return p.getInt("fps", 9) >= 15 && !p.getBoolean("fps_fell_back", false) ? 15 : 9;
     }
     private long startMs;
-    /** At 15 fps, signs of a struggling cluster (it reconnects or stops answering) switch the next start back to 9. */
+    /** At 15 fps, signs of a struggling cluster (it reconnects, loses network, or stops answering) switch the next start back to 9. */
     private void fallbackCheck(String why) {
-        if (fps < 15 || SystemClock.elapsedRealtime() - startMs > 10 * 60_000) return;
+        if (fps < 15) return;
         android.content.SharedPreferences p = appCtx.getSharedPreferences("p", android.content.Context.MODE_PRIVATE);
         if (p.getBoolean("fps_fell_back", false)) return;
         p.edit().putBoolean("fps_fell_back", true).putLong("fps_fell_back_t", System.currentTimeMillis()).apply();
@@ -40,19 +40,38 @@ public final class Streamer {
     }
 
     public final Network net;
+    private volatile long lastCtlRxMs = 0;
+    private String lastCtlSig = "";
     private volatile long udpErrors;
     private volatile boolean running;
+    private volatile boolean dead = false;
+    private volatile boolean netLostFired = false;
+    private volatile boolean projOn = false;
+    private volatile boolean introTriggered = false;
+    private int consecutiveUdpErr = 0;
     private MediaCodec codec;
     private Surface input;
     private DatagramSocket videoSock, ackSock;
     private ServerSocket controlServer;
     private final ClusterVideo cv = new ClusterVideo();
-    private long packets, lastTs;
+    private volatile long packets, keyframes;
+    private long lastTs;
     private DatagramSocket out;
     private InetAddress dst;
     public volatile Boolean projection = null;
     public Runnable onProjection;
+    public Runnable onNetLost;
     public volatile boolean mapMode = false;
+    public boolean isDead() { return dead || !running; }
+    private void triggerNetLost(String why) {
+        if (!running || netLostFired) return;
+        netLostFired = true;
+        dead = true;
+        fallbackCheck(why);
+        L.i("Video: network lost (" + why + "), requesting WiFi rejoin");
+        Runnable cb = onNetLost;
+        if (cb != null) main.post(cb);
+    }
     private android.hardware.display.VirtualDisplay vd;
     private GlPacer pacer;
     private MapPresentation pres;
@@ -187,8 +206,12 @@ public final class Streamer {
             long upSince = SystemClock.elapsedRealtime();
             boolean wasRunning = AaReceiver.running;
             while (running && aaActive) {
-                SystemClock.sleep(1000);
+                SystemClock.sleep(500);
                 if (!running || !aaActive) break;
+                if (projOn && !introTriggered && AaReceiver.videoLive() && pacer != null) {
+                    introTriggered = true;
+                    pacer.triggerIntro(150);
+                }
                 if (AaReceiver.running) {
                     if (!wasRunning) {
                         wasRunning = true;
@@ -206,21 +229,32 @@ public final class Streamer {
                 }
                 if (!running || !aaActive || AaReceiver.running) continue;
                 AaReceiver.start(appCtx, s, null);
-                wasRunning = true;
+                wasRunning = AaReceiver.running;
                 upSince = SystemClock.elapsedRealtime();
                 backoffMs = Math.min(10_000, backoffMs + 2000);
             }
         }, "aa-retry");
         aaWatchT.start();
         statT = new Thread(() -> {
-            long lastOut = 0;
+            long lastOut = 0, lastPkts = 0, lastBytes = 0, lastKeys = 0, lastUdpErr = 0, lastHbOk = 0, lastHbFail = 0;
+            long lastMs = SystemClock.elapsedRealtime();
             while (running) {
                 SystemClock.sleep(10_000);
                 if (!running) break;
+                long nowMs = SystemClock.elapsedRealtime();
+                double sec = Math.max(0.5, (nowMs - lastMs) / 1000.0);
+                long dOut = outFrames - lastOut, dPkts = packets - lastPkts, dBytes = bytesOut - lastBytes;
+                long dKeys = keyframes - lastKeys, dErr = udpErrors - lastUdpErr;
+                long dHbOk = hbOk - lastHbOk, dHbFail = hbFail - lastHbFail;
+                boolean pv = pacer != null && pacer.hasPreviewSurface();
+                long ctlAgeS = lastCtlRxMs == 0 ? -1 : (nowMs - lastCtlRxMs) / 1000;
                 android.os.PowerManager pm = (android.os.PowerManager) appCtx.getSystemService(android.content.Context.POWER_SERVICE);
-                L.i(String.format(java.util.Locale.US, "AA cluster: %.1f fps sent, %d dropped, %d late, %d GPS fixes, screen %s",
-                        (outFrames - lastOut) / 10.0, dropped, pacer == null ? 0 : pacer.late, fixes, pm.isInteractive() ? "on" : "OFF"));
-                lastOut = outFrames;
+                L.i(String.format(java.util.Locale.US,
+                        "AA cluster: %.1f fps out, %d pkts, %.1f KB/s, %d keys, err %d, hb %d/%d, ctl %ds, %d dropped, %d late, %d GPS fixes, pv %s, screen %s",
+                        dOut / sec, dPkts, (dBytes / 1024.0) / sec, dKeys, dErr, dHbOk, dHbFail, ctlAgeS,
+                        dropped, pacer == null ? 0 : pacer.late, fixes, pv ? "on" : "off", pm.isInteractive() ? "on" : "OFF"));
+                lastOut = outFrames; lastPkts = packets; lastBytes = bytesOut; lastKeys = keyframes;
+                lastUdpErr = udpErrors; lastHbOk = hbOk; lastHbFail = hbFail; lastMs = nowMs;
             }
         }, "aa-stats");
         statT.start();
@@ -270,15 +304,23 @@ public final class Streamer {
         });
         try { done.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
         statT = new Thread(() -> {
-            long lastOut = 0, lastR = 0;
+            long lastOut = 0, lastR = 0, lastPkts = 0, lastBytes = 0, lastKeys = 0, lastUdpErr = 0, lastHbOk = 0, lastHbFail = 0;
+            long lastMs = SystemClock.elapsedRealtime();
             while (running) {
                 SystemClock.sleep(10_000);
                 if (!running) break;
+                long nowMs = SystemClock.elapsedRealtime();
+                double sec = Math.max(0.5, (nowMs - lastMs) / 1000.0);
                 android.os.PowerManager pm = appCtx.getSystemService(android.os.PowerManager.class);
                 long r = pres == null ? 0 : pres.renders;
-                L.i(String.format(java.util.Locale.US, "Map: %.1f fps sent, %.1f map redraws/s, %d dropped by safety, %d late, %d GPS fixes, screen %s",
-                        (outFrames - lastOut) / 10.0, (r - lastR) / 10.0, dropped, pacer == null ? 0 : pacer.late, fixes, pm.isInteractive() ? "on" : "OFF"));
-                lastOut = outFrames; lastR = r;
+                L.i(String.format(java.util.Locale.US,
+                        "Map: %.1f fps out, %.1f redraws/s, %d pkts, %.1f KB/s, %d keys, err %d, hb %d/%d, %d dropped, %d late, %d GPS fixes, screen %s",
+                        (outFrames - lastOut) / sec, (r - lastR) / sec, packets - lastPkts,
+                        ((bytesOut - lastBytes) / 1024.0) / sec, keyframes - lastKeys, udpErrors - lastUdpErr,
+                        hbOk - lastHbOk, hbFail - lastHbFail, dropped, pacer == null ? 0 : pacer.late, fixes,
+                        pm.isInteractive() ? "on" : "OFF"));
+                lastOut = outFrames; lastR = r; lastPkts = packets; lastBytes = bytesOut; lastKeys = keyframes;
+                lastUdpErr = udpErrors; lastHbOk = hbOk; lastHbFail = hbFail; lastMs = nowMs;
             }
         }, "map-stats");
         statT.start();
@@ -360,10 +402,13 @@ public final class Streamer {
         try { android.os.Process.setThreadPriority(-8); } catch (Exception ignored) {}
         MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
         byte[] tmp = new byte[256 * 1024];
-        long keyframes = 0;
         while (running) {
             int idx;
-            try { idx = codec.dequeueOutputBuffer(bi, 100_000); } catch (Exception e) { break; }
+            try { idx = codec.dequeueOutputBuffer(bi, 100_000); }
+            catch (Exception e) {
+                if (running) L.i("Video: drainLoop exited with error: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                break;
+            }
             if (idx < 0) continue;
             ByteBuffer ob = codec.getOutputBuffer(idx);
             int len = Math.min(bi.size, tmp.length);
@@ -397,8 +442,17 @@ public final class Streamer {
                     java.util.List<byte[]> pk = cv.packetize(tmp, len, ts);
                     for (int k = 0; k < pk.size() && running; k++) {
                         byte[] p = pk.get(k);
-                        try { videoSock.send(new DatagramPacket(p, p.length, dst, VIDEO_PORT)); bytesOut += p.length; packets++; }
-                        catch (Exception e) { udpErrors++; if (udpErrors <= 3 || udpErrors % 200 == 0) L.i("UDP send error #" + udpErrors + ": " + e.getMessage()); }
+                        try {
+                            videoSock.send(new DatagramPacket(p, p.length, dst, VIDEO_PORT));
+                            bytesOut += p.length; packets++; consecutiveUdpErr = 0;
+                        } catch (Exception e) {
+                            udpErrors++; consecutiveUdpErr++;
+                            if (udpErrors <= 3 || udpErrors % 200 == 0) L.i("UDP send error #" + udpErrors + ": " + e.getMessage());
+                            String msg = e.getMessage() == null ? "" : e.getMessage();
+                            if (consecutiveUdpErr >= 5 && (msg.contains("ENETUNREACH") || msg.contains("ENONET") || msg.contains("unreachable"))) {
+                                triggerNetLost("UDP " + msg + " x" + consecutiveUdpErr);
+                            }
+                        }
                         if (pk.size() > 2 && k + 1 < pk.size()) java.util.concurrent.locks.LockSupport.parkNanos(pk.size() > 12 ? 900_000L : 450_000L);
                     }
                 }
@@ -442,7 +496,25 @@ public final class Streamer {
         try (Socket sock = s; InputStream in = sock.getInputStream()) {
             byte[] b = new byte[512]; int n, shown = 0;
             while (running && (n = in.read(b)) > 0) {
-                if (shown++ < maxShown) L.i(tag + " rx " + n + " B: " + L.hex(b, 0, Math.min(48, n)));
+                lastCtlRxMs = SystemClock.elapsedRealtime();
+                if (shown < maxShown) {
+                    L.i(tag + " rx " + n + " B: " + L.hex(b, 0, Math.min(48, n)));
+                } else if (n >= 19) {
+                    // Log only when non-counter bytes change (ignore rolling seq bytes 6 and 19)
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < Math.min(n, 22); i++) {
+                        if (i == 6 || i == 19) continue;
+                        sb.append(String.format(java.util.Locale.US, "%02X", b[i] & 0xFF));
+                    }
+                    String sig = sb.toString();
+                    if (lastCtlSig.isEmpty()) {
+                        lastCtlSig = sig;
+                    } else if (!sig.equals(lastCtlSig)) {
+                        lastCtlSig = sig;
+                        L.i(tag + " status changed (" + n + " B): " + L.hex(b, 0, Math.min(24, n)));
+                    }
+                }
+                shown++;
             }
             L.i(tag + ": closed by cluster after " + shown + " frames");
         } catch (Exception e) { if (running) L.i(tag + ": " + e.getMessage()); }
@@ -455,8 +527,12 @@ public final class Streamer {
             Boolean proj = beats < 3 ? null : Boolean.TRUE;
             if (beats == 3) {
                 projection = Boolean.TRUE;
+                projOn = true;
                 L.i("Heartbeat: asking the cluster to show our video (projection ON), route frames on, fresh keyframe");
-                if (pacer != null) pacer.triggerIntro(350);
+                if (pacer != null && (!aaActive || AaReceiver.videoLive())) {
+                    introTriggered = true;
+                    pacer.triggerIntro(350);
+                }
                 if (onProjection != null) onProjection.run();
                 try { android.os.Bundle b = new android.os.Bundle(); b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0); codec.setParameters(b); } catch (Exception ignored) {}
             }
@@ -468,8 +544,14 @@ public final class Streamer {
                 SystemClock.sleep(750);
             } catch (Exception e) {
                 hbFail++; fails++;
+                String msg = e.getMessage() == null ? "" : e.getMessage();
                 if (fails == 4) fallbackCheck("heartbeat failed 4 times in a row");
-                if (fails <= 2 || fails == 6) L.i("Heartbeat failed (" + fails + " in a row): " + e.getMessage());
+                if (fails <= 2 || fails == 6) L.i("Heartbeat failed (" + fails + " in a row): " + msg);
+                if (fails >= 2 && lastCtlRxMs > 0 && SystemClock.elapsedRealtime() - lastCtlRxMs > 12_000L) {
+                    triggerNetLost("heartbeat failed " + fails + "x and TCP 4444 silent >12 s");
+                } else if (fails >= 6 && (msg.contains("ENONET") || msg.contains("ENETUNREACH") || msg.contains("not on the network"))) {
+                    triggerNetLost("heartbeat " + msg + " x" + fails);
+                }
                 SystemClock.sleep(850);
             }
         }

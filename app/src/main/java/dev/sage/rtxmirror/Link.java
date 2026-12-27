@@ -50,8 +50,27 @@ public final class Link {
             public void onState(String s) {
                 if (s.equals("scan done") && state == State.SEARCHING && active) { set(State.IDLE, "Bike not found. Is the ignition on?"); stopInternal("not found", false); }
             }
-            public void onReady() { set(State.BLUETOOTH, "Bluetooth linked, waiting for the WiFi key"); DataLog.get(ctx).startSampling(); }
-            public void onPassword(String pw) { password = pw; h.post(Link.this::joinWifi); }
+            public void onReady() {
+                h.removeCallbacks(graceExpire);
+                if (bleGraceActive) {
+                    bleGraceActive = false;
+                    if (streamer != null && videoNet != null && !streamer.isDead()) {
+                        L.i("Link: BLE reconnected inside grace window — keeping WiFi, video, and ride alive");
+                        DataLog.get(ctx).event("ble_recovered", "kept ride & stream");
+                        set(State.MIRRORING, "Mirroring to the cluster");
+                        return;
+                    }
+                }
+                set(State.BLUETOOTH, "Bluetooth linked, waiting for the WiFi key");
+                DataLog.get(ctx).startSampling();
+            }
+            public void onPassword(String pw) {
+                password = pw;
+                h.post(() -> {
+                    if (streamer != null && videoNet != null && !streamer.isDead()) return;
+                    joinWifi();
+                });
+            }
             public void onWifiFrame(String a, String shape) {}
             public void onDisconnected(int status) { h.post(() -> pause(status)); }
             public void onGaveUp() { h.post(() -> { if (active) stopInternal("bike off or out of range", true); }); }
@@ -113,6 +132,8 @@ public final class Link {
     private synchronized void stopInternal(String why, boolean savePin) {
         if (!active && streamer == null) return;
         active = false;
+        h.removeCallbacks(graceExpire);
+        bleGraceActive = false;
         L.i("Link: stopping (" + why + ")");
         DataLog.get(ctx).event("stop", why);
         DataLog.get(ctx).stopSampling();
@@ -128,9 +149,82 @@ public final class Link {
         if (state != State.IDLE || detail.isEmpty()) set(State.IDLE, "Stopped: " + why);
     }
 
-    /** Bike switched off or went out of range: stop video and WiFi, save the parked pin, keep trying Bluetooth. */
+    private static final long BLE_GRACE_MS = 18_000L;
+    private static final long FLAP_WINDOW_MS = 60_000L;
+    private static final long AUTO_REFRESH_COOLDOWN_MS = 60_000L;
+    private final java.util.ArrayDeque<Long> recentFlaps = new java.util.ArrayDeque<>();
+    private long lastAutoRefreshMs = 0;
+    private boolean bleGraceActive = false;
+    private int lastGraceStatus = 0;
+    private final Runnable graceExpire = () -> {
+        if (!active || !bleGraceActive) return;
+        bleGraceActive = false;
+        teardownPause(lastGraceStatus);
+    };
+
+    /** Clean one-tap (or auto) cluster reset: clears stale BLE + WiFi + stream and reconnects, keeping the ride open. */
+    public synchronized void refreshCluster(String why) {
+        if (!active) return;
+        L.i("Link: refreshing cluster (" + why + ")");
+        DataLog.get(ctx).event("refresh_cluster", why);
+        h.removeCallbacks(graceExpire);
+        bleGraceActive = false;
+        recentFlaps.clear();
+        ble.navActive = false;
+        Streamer s = streamer; streamer = null;
+        if (s != null) new Thread(s::stop).start();
+        wifi.leave();
+        videoNet = null;
+        password = "";
+        triedWithoutBssid = false;
+        ble.disconnect();
+        set(State.BLUETOOTH, "Refreshing cluster connection...");
+        h.postDelayed(() -> {
+            if (!active) return;
+            String mac = prefs.getString("bike_mac", null);
+            if (mac != null) mac = mac.toUpperCase(java.util.Locale.US);
+            if (mac != null && android.bluetooth.BluetoothAdapter.checkBluetoothAddress(mac)) {
+                try { ble.connectAddress(mac); }
+                catch (Exception e) { L.i("Link: refresh connect failed (" + e.getMessage() + "), scanning"); ble.scan(); }
+            } else {
+                ble.scan();
+            }
+        }, 1500);
+    }
+
+    /** Bike switched off or went out of range: hold WiFi/video/ride for 18 s on transient BLE drops (19, 61, 8, ...). */
     private synchronized void pause(int status) {
         if (!active) return;
+        if (status == 19 || status == 61) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            recentFlaps.addLast(now);
+            while (!recentFlaps.isEmpty() && now - recentFlaps.peekFirst() > FLAP_WINDOW_MS) {
+                recentFlaps.removeFirst();
+            }
+            if (recentFlaps.size() >= 3 && now - lastAutoRefreshMs > AUTO_REFRESH_COOLDOWN_MS) {
+                lastAutoRefreshMs = now;
+                refreshCluster("auto: " + recentFlaps.size() + " BLE status 19/61 flaps in 60 s");
+                return;
+            }
+        }
+        if (streamer != null && !streamer.isDead()) {
+            if (!bleGraceActive) {
+                bleGraceActive = true;
+                lastGraceStatus = status;
+                L.i("Link: BLE lost (status " + status + "), holding WiFi/video/ride for 18 s while reconnecting");
+                DataLog.get(ctx).event("ble_flap", "status " + status);
+                h.removeCallbacks(graceExpire);
+                h.postDelayed(graceExpire, BLE_GRACE_MS);
+            }
+            return;
+        }
+        teardownPause(status);
+    }
+
+    private synchronized void teardownPause(int status) {
+        if (!active) return;
+        h.removeCallbacks(graceExpire);
+        bleGraceActive = false;
         L.i("Link: bike link lost (status " + status + "), pausing video and waiting for the bike");
         DataLog.get(ctx).event("pause", "status " + status);
         DataLog.get(ctx).stopSampling();
@@ -139,6 +233,7 @@ public final class Link {
         Streamer s = streamer; streamer = null;
         if (s != null) new Thread(s::stop).start();
         wifi.leave();
+        videoNet = null;
         password = "";
         triedWithoutBssid = false;
         set(State.BLUETOOTH, "Bike off or out of range. Waiting for it...");
@@ -181,6 +276,16 @@ public final class Link {
             Streamer s = new Streamer(n, ctx);
             s.mapMode = prefs.getBoolean("map", true);
             s.onProjection = () -> { ble.navActive = true; set(State.MIRRORING, "Mirroring to the cluster"); };
+            s.onNetLost = () -> {
+                if (!active || streamer != s) return;
+                L.i("Link: WiFi link died (ENETUNREACH/ENONET), stopping dead stream and rejoining");
+                DataLog.get(ctx).event("wifi_recover", "rejoining after network loss");
+                streamer = null;
+                videoNet = null;
+                new Thread(s::stop).start();
+                wifi.leave();
+                if (!password.isEmpty()) h.postDelayed(Link.this::joinWifi, 1200);
+            };
             streamer = s;
             try { s.start(); } catch (Exception e) { L.i("Video start failed: " + e); streamer = null; set(State.WIFI, "Video failed to start"); }
         }).start();

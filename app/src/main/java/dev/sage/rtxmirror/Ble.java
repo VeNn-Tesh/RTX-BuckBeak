@@ -63,12 +63,25 @@ public final class Ble {
                 if (kaSent == 3) L.i("BLE: keepalive continues every 1 s (not logged)");
             }
             if (navActive) {
-                byte[] nf = navFrame();
-                navSent++;
-                if (navSent <= 2) send(nf, "nav frame (route active)");
-                else { synchronized (queue) { queue.add(nf); } pump(); }
-                h.postDelayed(() -> { if (ready && navActive) { synchronized (queue) { queue.add(navFrame()); } pump(); } }, 500);
-                navWasActive = true;
+                boolean wantEtaBar = ctx.getSharedPreferences("p", Context.MODE_PRIVATE).getBoolean("show_cluster_eta", true);
+                boolean routing = AaNav.fresh() || Guide.active() || Nav.navigating();
+                boolean useNav = routing || !AaReceiver.enabled(ctx) || wantEtaBar;
+                if (useNav) {
+                    byte[] nf = navFrame();
+                    navSent++;
+                    if (navSent <= 2) send(nf, "nav frame (route active)");
+                    else { synchronized (queue) { queue.add(nf); } pump(); }
+                    h.postDelayed(() -> { if (ready && navActive) { synchronized (queue) { queue.add(navFrame()); } pump(); } }, 500);
+                    navWasActive = true;
+                } else if (navWasActive) {
+                    send(Frames.navOff(), "nav off (ETA bar hidden)");
+                    navWasActive = false; navSent = 0;
+                } else {
+                    if (navSent == 0) {
+                        send(Frames.navOff(), "nav off (ETA bar off in AA mode)");
+                        navSent = 1;
+                    }
+                }
             } else if (navWasActive) {
                 send(Frames.navOff(), "nav off");
                 navWasActive = false; navSent = 0;
@@ -77,8 +90,9 @@ public final class Ble {
         }
     };
 
-    /** Real turn while a route runs. With no route, a straight arrow keeps the cluster's map pane open. */
+    /** Live turn from AA nav channel, Google Maps notification, or BuckBeak routing; fallback keeps cluster map pane open. */
     private static byte[] navFrame() {
+        if (AaNav.fresh()) return Frames.nav(AaNav.clusterCode(), AaNav.nextM, AaNav.remainM, AaNav.etaMin, 0xFF);
         if (Guide.active()) return Frames.nav(Guide.code, Guide.nextM, Guide.remainM, Guide.etaMin, 0xFF);
         if (Nav.navigating()) return Frames.nav(Nav.code, Nav.nextM, Nav.remainM, Nav.etaMin, 0xFF);
         return Frames.nav(87, 500, 5000, 10, 0xFF);
@@ -92,7 +106,7 @@ public final class Ble {
         MediaWatch.resetCache();
         ev.onReady();
         send(Frames.initRider("RTX"), "init rider 0x52");
-        h.postDelayed(() -> { if (ready) send(Frames.initDate(), "init 0x7E"); }, 300);
+        h.postDelayed(() -> { if (ready) send(Frames.initDate(ctx), "init 0x7E"); }, 300);
         h.removeCallbacks(keepalive);
         h.postDelayed(keepalive, 600);
     }
@@ -259,10 +273,15 @@ public final class Ble {
 
     private final BluetoothGattCallback cb = new BluetoothGattCallback() {
         @Override public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
+            if (g != gatt) {
+                L.i("BLE: ignoring stale callback state=" + newState + " status=" + status);
+                try { g.close(); } catch (Exception ignored) {}
+                return;
+            }
             L.i("BLE: state " + newState + " status " + status);
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 connected = true; ev.onState("connected, discovering");
-                h.postDelayed(g::discoverServices, 300);
+                h.postDelayed(() -> { if (g == gatt) g.discoverServices(); }, 300);
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 connected = false; ready = false; ev.onState("disconnected (status " + status + ")");
                 L.i("BLE: disconnected. Status 8 = timeout, 19 = cluster closed it, 133 = generic error.");
@@ -272,7 +291,12 @@ public final class Ble {
                     reconnects++;
                     L.i("BLE: reconnecting in 2 s (try " + reconnects + " of 5)");
                     final BluetoothDevice d = lastDevice;
-                    h.postDelayed(() -> { if (!userDisconnect) { try { g.close(); } catch (Exception ignored) {} gatt = d.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE); } }, 2000);
+                    h.postDelayed(() -> {
+                        if (!userDisconnect && g == gatt) {
+                            try { g.close(); } catch (Exception ignored) {}
+                            gatt = d.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE);
+                        }
+                    }, 2000);
                 } else if (!userDisconnect) {
                     L.i("BLE: bike not reachable after " + reconnects + " tries, giving up");
                     try { g.close(); } catch (Exception ignored) {}
@@ -283,6 +307,7 @@ public final class Ble {
         }
 
         @Override public void onServicesDiscovered(BluetoothGatt g, int status) {
+            if (g != gatt) return;
             L.i("BLE: services discovered, status " + status);
             BluetoothGattCharacteristic notifyCh = null, wCh = null;
             for (BluetoothGattService s : g.getServices()) {
@@ -313,23 +338,26 @@ public final class Ble {
         }
 
         @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
+            if (g != gatt) return;
             L.i("BLE: notifications on, status " + status + ". Waiting for cluster frames...");
             ev.onState("ready, listening"); onReady();
         }
 
         @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+            if (g != gatt) return;
             if (status != 0) L.i("BLE: write status " + status);
             synchronized (queue) { writing = false; }
             pump();
         }
 
         @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] value) {
+            if (g != gatt) return;
             onFrame(value, c.getUuid());
         }
 
         @SuppressWarnings("deprecation")
         @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
-            if (Build.VERSION.SDK_INT >= 33) return;
+            if (g != gatt || Build.VERSION.SDK_INT >= 33) return;
             onFrame(c.getValue(), c.getUuid());
         }
     };

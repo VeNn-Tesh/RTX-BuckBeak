@@ -145,7 +145,17 @@ public final class MainActivity extends Activity {
         AutoConnect.observe(this);
         showTab(0);
         tick();
-        if (!BikeColor.hasPicked(this)) {
+        if (SetupWizardDialog.shouldShow(this)) {
+            h.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    SetupWizardDialog.show(this, () -> {
+                        if (!BikeColor.hasPicked(this) && !isFinishing() && !isDestroyed()) {
+                            BikeColorDialog.show(this, true, this::selectBikeColorWithSplash);
+                        }
+                    });
+                }
+            }, 400);
+        } else if (!BikeColor.hasPicked(this)) {
             h.postDelayed(() -> {
                 if (!isFinishing() && !isDestroyed()) {
                     BikeColorDialog.show(this, true, this::selectBikeColorWithSplash);
@@ -186,7 +196,7 @@ public final class MainActivity extends Activity {
         head.addView(text("RTX ", 30, true, RED));
         head.addView(text("BuckBeak", 30, true, TXT));
         col.addView(head);
-        col.addView(text("v1.0-beta5  ·  TVS Apache RTX 300 companion", 12, false, DIM));
+        col.addView(text("v" + OtaUpdater.currentVersion(this) + "  ·  TVS Apache RTX 300 companion", 12, false, DIM));
 
         // Warnings: only shown when something needs attention
         alertCard = card(col);
@@ -362,12 +372,17 @@ public final class MainActivity extends Activity {
         LinearLayout cs = card(col);
         cs.addView(text("Cluster", 18, true, TXT));
         LinearLayout rcs = row(cs);
+        rcs.addView(chip("Refresh cluster", v -> {
+            if (link.active) { link.refreshCluster("user tapped Refresh cluster"); toast("Refreshing cluster link (keeping ride open)..."); }
+            else toast("Not connected right now.");
+            refresh();
+        }), weight());
         rcs.addView(chip("Release cluster", v -> {
             if (link.active) { link.stop("you tapped Release cluster"); toast("Cluster released. BuckBeak grabs it again on the next ignition."); }
             else toast("Not connected right now.");
             refresh();
         }), weight());
-        cs.addView(text("BuckBeak takes the cluster on its own when the bike turns on. Release cluster hands it to another app until the next ignition.", 12, false, DIM));
+        cs.addView(text("Refresh cluster resets a stuck/blank TFT without splitting your ride. Release cluster hands the bike back until next ignition.", 12, false, DIM));
 
         aaMapCard = new AaMapCard(this, this::openAaCrop);
         LinearLayout.LayoutParams aaLp = new LinearLayout.LayoutParams(-1, -2);
@@ -476,7 +491,115 @@ public final class MainActivity extends Activity {
                 chev.setRotation(show ? 180 : 0);
             }
         });
+        final Runnable[] setter = new Runnable[2];
+        setter[0] = () -> { body.setVisibility(View.VISIBLE); divider.setVisibility(View.VISIBLE); chev.setRotation(180); paintHeader.run(); };
+        setter[1] = () -> { body.setVisibility(View.GONE); divider.setVisibility(View.GONE); chev.setRotation(0); paintHeader.run(); };
+        lastExpandSetter = setter;
         return body;
+    }
+
+    private Runnable[] lastExpandSetter;
+    private static final class SettingCard {
+        final View card;
+        final String keywords;
+        final Runnable open, close;
+        SettingCard(View card, String keywords, Runnable open, Runnable close) {
+            this.card = card; this.keywords = keywords.toLowerCase(java.util.Locale.ROOT);
+            this.open = open; this.close = close;
+        }
+    }
+    private final java.util.List<SettingCard> settingCards = new java.util.ArrayList<>();
+    private final java.util.List<TextView> settingSections = new java.util.ArrayList<>();
+
+    private LinearLayout registerSettingCard(LinearLayout col, String title, String sub, String keywords) {
+        LinearLayout c = card(col);
+        LinearLayout body = expandable(c, title, sub, false);
+        Runnable[] s = lastExpandSetter;
+        settingCards.add(new SettingCard(c, title + " " + (sub == null ? "" : sub) + " " + keywords,
+                s != null ? s[0] : () -> {}, s != null ? s[1] : () -> {}));
+        return body;
+    }
+
+    private void buildBikeThresholdsCard(LinearLayout parent) {
+        final TextView[] summary = new TextView[6];
+        for (int i = 0; i < 6; i++) summary[i] = text("", 13, true, ACCENT_HI);
+        final Runnable refreshThresholds = () -> {
+            float tLow = prefs.getFloat("tyre_low_psi", Alerts.TYRE_LOW_PSI);
+            int fLow = prefs.getInt("fuel_low_km", Alerts.FUEL_LOW_KM);
+            int tempLim = prefs.getInt("temp_limit", 110);
+            float cLow = prefs.getFloat("charge_low_v", (float) Alerts.CHARGE_LOW);
+            float bLow = prefs.getFloat("batt_low_v", (float) Alerts.BATT_LOW);
+            float sAt = prefs.getFloat("service_at", 0);
+            summary[0].setText(String.format(java.util.Locale.US, "%.0f psi", tLow));
+            summary[1].setText(fLow + " km");
+            summary[2].setText(tempLim + " °C");
+            summary[3].setText(String.format(java.util.Locale.US, "%.1f V", cLow));
+            summary[4].setText(String.format(java.util.Locale.US, "%.1f V", bLow));
+            summary[5].setText(sAt > 0 ? String.format(java.util.Locale.US, "%.0f km", sAt) : "Not set");
+        };
+        parent.addView(text("Tap any row to change when BuckBeak warns you on the Dash.", 12, false, DIM));
+        parent.addView(thresholdRow("Low tyre pressure", "Warn below (front or rear)", summary[0], () ->
+                askNumber("Low tyre pressure", "Warn when a tyre drops below this PSI (10 to 45)", n -> {
+                    if (n < 10 || n > 45) { toast("Use a number between 10 and 45"); return; }
+                    prefs.edit().putFloat("tyre_low_psi", (float) n).apply(); refreshThresholds.run(); refresh();
+                })));
+        parent.addView(thresholdRow("Low fuel range", "Warn when range falls below", summary[1], () ->
+                askNumber("Low fuel range", "Warn below this many km remaining (10 to 150)", n -> {
+                    if (n < 10 || n > 150) { toast("Use a number between 10 and 150"); return; }
+                    prefs.edit().putInt("fuel_low_km", (int) Math.round(n)).apply(); refreshThresholds.run(); refresh();
+                })));
+        parent.addView(thresholdRow("Engine heat alert", "Warn when coolant reaches", summary[2], () ->
+                askNumber("Engine heat alert", "Warn at or above this °C (85 to 130)", n -> {
+                    if (n < 85 || n > 130) { toast("Use a number between 85 and 130"); return; }
+                    prefs.edit().putInt("temp_limit", (int) Math.round(n)).apply(); refreshThresholds.run(); refresh();
+                })));
+        parent.addView(thresholdRow("Weak charging voltage", "While riding above 2500 rpm", summary[3], () ->
+                askNumber("Weak charging voltage", "Warn if average riding voltage is below this V (11.5 to 14.0). Dash can read ~0.4 V lower than battery terminals.", n -> {
+                    if (n < 11.5 || n > 14.0) { toast("Use a number between 11.5 and 14.0"); return; }
+                    prefs.edit().putFloat("charge_low_v", (float) n).apply(); refreshThresholds.run(); refresh();
+                }, true)));
+        parent.addView(thresholdRow("Low resting battery", "Before engine start", summary[4], () ->
+                askNumber("Low resting battery", "Warn if resting voltage before start is below this V (10.5 to 13.0)", n -> {
+                    if (n < 10.5 || n > 13.0) { toast("Use a number between 10.5 and 13.0"); return; }
+                    prefs.edit().putFloat("batt_low_v", (float) n).apply(); refreshThresholds.run(); refresh();
+                }, true)));
+        parent.addView(thresholdRow("Next service ODO", "Warns 300 km before due", summary[5], () ->
+                askNumber("Next service", "ODO reading (km) when the next service is due. Enter 0 to turn off.", n -> {
+                    if (n > 0) { prefs.edit().putFloat("service_at", (float) n).apply(); toast("Saved. Dash warns you 300 km before."); }
+                    else { prefs.edit().remove("service_at").apply(); toast("Service reminder off"); }
+                    refreshThresholds.run(); refresh();
+                }, true)));
+        LinearLayout rReset = row(parent);
+        rReset.addView(chip("Reset thresholds to defaults", v -> {
+            prefs.edit().remove("tyre_low_psi").remove("fuel_low_km").remove("temp_limit")
+                    .remove("charge_low_v").remove("batt_low_v").apply();
+            refreshThresholds.run();
+            refresh();
+            toast("Alert thresholds reset to defaults");
+        }), weight());
+        refreshThresholds.run();
+    }
+
+    private LinearLayout thresholdRow(String title, String sub, TextView valView, Runnable onTap) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(10), dp(10), dp(10), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(24, 29, 37));
+        bg.setCornerRadius(dp(12));
+        r.setBackground(bg);
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.addView(text(title, 13, true, TXT));
+        left.addView(text(sub, 11, false, DIM));
+        r.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(valView);
+        r.setClickable(true);
+        r.setOnClickListener(v -> onTap.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(6);
+        r.setLayoutParams(lp);
+        return r;
     }
 
     /** Refreshes last refuel details and avg km/L since last refuel asynchronously (cached by count/15 s). */
@@ -920,17 +1043,49 @@ public final class MainActivity extends Activity {
     private void buildSettings(LinearLayout col) {
         col.addView(text("Settings", 26, true, TXT));
 
-        settingsSection(col, "Bike & Cluster");
-        LinearLayout cCol = expandable(card(col), "Bike color", "Hold the bike on Pulse to spin colors", false);
-        buildBikeColorRow(cCol);
-        LinearLayout c2 = expandable(card(col), "Auto connect", "Wake BuckBeak on ignition", true);
-        autoInfo = text("", 13, false, DIM); c2.addView(autoInfo);
-        LinearLayout r2 = row(c2);
+        // Search box: calm 6-card view when empty; hides non-matching cards & auto-expands matches when typing.
+        android.widget.EditText searchBox = new android.widget.EditText(this);
+        searchBox.setHint("Search settings (e.g. dpi, tyre, battery, birthday, log)");
+        searchBox.setHintTextColor(DIM);
+        searchBox.setTextColor(TXT);
+        searchBox.setTextSize(14);
+        searchBox.setSingleLine(true);
+        searchBox.setPadding(dp(14), dp(10), dp(14), dp(10));
+        GradientDrawable sbg = new GradientDrawable();
+        sbg.setColor(Color.rgb(22, 26, 34));
+        sbg.setCornerRadius(dp(14));
+        sbg.setStroke(dp(1), Color.rgb(44, 52, 64));
+        searchBox.setBackground(sbg);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.topMargin = dp(8);
+        slp.bottomMargin = dp(6);
+        col.addView(searchBox, slp);
+        settingCards.clear();
+        settingSections.clear();
+
+        // 1. My Bike
+        settingSections.add(settingsSection(col, "My Bike"));
+        LinearLayout cProfile = registerSettingCard(col, "Appearance & Profile", "Bike color, birthday, auto connect",
+                "color paint theme carousel blue green white black bronze birthday dash greeting auto connect pair bike gps location background wake ignition");
+        buildBikeColorRow(cProfile);
+        View pDiv1 = new View(this); pDiv1.setBackgroundColor(Color.rgb(34, 44, 56));
+        LinearLayout.LayoutParams pd1 = new LinearLayout.LayoutParams(-1, dp(1)); pd1.topMargin = dp(10); pd1.bottomMargin = dp(10);
+        cProfile.addView(pDiv1, pd1);
+        LinearLayout rbday = row(cProfile);
+        final Button[] bdayBtn = new Button[1];
+        bdayBtn[0] = chip(birthdayLabel(), v -> pickBirthday(() -> bdayBtn[0].setText(birthdayLabel())));
+        rbday.addView(bdayBtn[0], weight());
+        cProfile.addView(text("Required because your cluster reads this date to wish you Happy Birthday on the dash. If left blank it will wish you on my birthday.", 12, false, DIM));
+        View pDiv2 = new View(this); pDiv2.setBackgroundColor(Color.rgb(34, 44, 56));
+        LinearLayout.LayoutParams pd2 = new LinearLayout.LayoutParams(-1, dp(1)); pd2.topMargin = dp(10); pd2.bottomMargin = dp(8);
+        cProfile.addView(pDiv2, pd2);
+        autoInfo = text("", 13, false, DIM); cProfile.addView(autoInfo);
+        LinearLayout r2 = row(cProfile);
         r2.addView(chip("Pair bike", v -> AutoConnect.associate(this)), weight());
         autoBtn = chip("", v -> { AutoConnect.setEnabled(this, !prefs.getBoolean("auto", true)); refresh(); });
         r2.addView(autoBtn, weight());
-        bgGpsInfo = text("", 13, false, DIM); c2.addView(bgGpsInfo);
-        LinearLayout r2b = row(c2);
+        bgGpsInfo = text("", 13, false, DIM); cProfile.addView(bgGpsInfo);
+        LinearLayout r2b = row(cProfile);
         bgGpsBtn = chip("Allow GPS for auto start", v -> {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 2); return;
@@ -940,8 +1095,14 @@ public final class MainActivity extends Activity {
         });
         r2b.addView(bgGpsBtn, weight());
 
-        // Unified Cluster screen mode picker (AA-first, tap-to-reveal accordion)
-        LinearLayout cmode = expandable(card(col), "Cluster screen mode", "AA, intro, RPM bar, stat pill, FPS", true);
+        LinearLayout cAlerts = registerSettingCard(col, "Bike Alerts & Thresholds", "Tyre PSI, fuel, heat, battery, service",
+                "tyre pressure psi fuel range km engine heat coolant temp temperature battery charging voltage odo service reminder alerts thresholds");
+        buildBikeThresholdsCard(cAlerts);
+
+        // 2. Cluster & Riding
+        settingSections.add(settingsSection(col, "Cluster & Riding"));
+        LinearLayout cmode = registerSettingCard(col, "Cluster Display", "AA, intro, RPM bar, DPI, FPS",
+                "android auto aa buckbeak map intro pre-flight rpm bar strip stat pill widget odo range temp dpi 120 160 190 220 keyboard fps 9 15 eta bar cluster screen mode");
         LinearLayout rmode = row(cmode);
         clusterModeBtns[0] = chip("Android Auto", v -> {
             if (Mirror.active()) Mirror.stop(this);
@@ -1061,7 +1222,7 @@ public final class MainActivity extends Activity {
             rwp.addView(wPosBtns[i], weight());
         }
 
-        aaControlsBox.addView(text("Layout DPI (190/220 = right rail; turn OFF Taskbar widgets in AA settings):", 12, false, DIM));
+        aaControlsBox.addView(text("Layout DPI (160 dpi recommended for AA touch keyboard; 190/220 dpi hides on-screen keyboard; turn OFF Taskbar widgets in AA settings):", 12, false, DIM));
         LinearLayout rdpi = row(aaControlsBox);
         for (int i = 0; i < AA_DPIS.length; i++) {
             final int d = AA_DPIS[i];
@@ -1074,27 +1235,28 @@ public final class MainActivity extends Activity {
             rdpi.addView(aaDpiBtns[i], weight());
         }
 
+        CheckBox etaBar = new CheckBox(this);
+        etaBar.setText("Keep cluster ETA bar on in AA mode (required to open map pane)");
+        etaBar.setTextColor(TXT);
+        etaBar.setChecked(prefs.getBoolean("show_cluster_eta", true));
+        etaBar.setOnCheckedChangeListener((x, on) -> {
+            prefs.edit().putBoolean("show_cluster_eta", on).apply();
+            toast(on ? "Cluster ETA bar ON (uses live AA nav when routing)" : "Cluster ETA bar OFF (may close map pane)");
+        });
+        aaControlsBox.addView(etaBar);
+
         // Frame rate applies to all streaming modes (9 fps recommended for battery & bike stability)
         TextView mshTop = text("Cluster frame rate", 14, true, TXT);
         mshTop.setPadding(0, dp(10), 0, 0);
         cmode.addView(mshTop);
         LinearLayout rf = row(cmode);
         fps9 = chip("9 fps (recommended)", v -> { prefs.edit().putInt("fps", 9).apply(); refresh(); toast("9 fps from the next start"); });
-        fps15 = chip("15 fps (smoother)", v -> { prefs.edit().putInt("fps", 15).putBoolean("fps_fell_back", false).apply(); refresh(); toast("15 fps from the next start. Test it parked first."); });
+        fps15 = chip("15 fps (experimental)", v -> { prefs.edit().putInt("fps", 15).putBoolean("fps_fell_back", false).apply(); refresh(); toast("15 fps experimental — auto-reverts to 9 fps if cluster drops."); });
         rf.addView(fps9, weight()); rf.addView(fps15, weight());
         fpsInfo = text("", 12, false, DIM); cmode.addView(fpsInfo);
 
-        settingsSection(col, "Ride & Safety");
-        LinearLayout cs = expandable(card(col), "Service reminder", "Alert 300 km before due", false);
-        serviceInfo = text("", 13, false, DIM); cs.addView(serviceInfo);
-        LinearLayout rs = row(cs);
-        rs.addView(chip("Set next service ODO", v -> askNumber("Next service", "ODO reading (km) when the next service is due. Your service book or the last job card has it.", n -> {
-            if (n > 0) { prefs.edit().putFloat("service_at", (float) n).apply(); toast("Saved. Dash warns you 300 km before."); }
-            else { prefs.edit().remove("service_at").apply(); toast("Service reminder off"); }
-            refresh();
-        }, true)), weight());
-
-        LinearLayout cm = expandable(card(col), "Calls and music", "Handlebar controls & permissions", false);
+        LinearLayout cm = registerSettingCard(col, "Calls, Music & Safety", "Handlebar controls, voice, indicator",
+                "calls music handlebar controls permissions phone notification access whatsapp call list return button voice prompts helmet indicator reminder beep banner tyre psi");
         cm.addView(text("Music: hold Down = play/pause instantly, hold ENT = next, hold Return = previous.\nCall list: hold Return twice (within 8 s) to open recent calls on the cluster call bar. Green/back calls (3 s countdown), Red/ENT moves next and closes after the last.\nReal calls: Green/back answers, Red/ENT rejects or hangs up.", 13, false, DIM));
         callsInfo = text("", 13, true, ACCENT_HI); cm.addView(callsInfo);
         LinearLayout rm1 = row(cm);
@@ -1119,31 +1281,27 @@ public final class MainActivity extends Activity {
         rm2.addView(chip("Open the menu now", v -> { Calls.openMenu(); toast("Look at the cluster call bar"); }), weight());
         rm2.addView(chip("Open call list now", v -> { Calls.openListNow(); toast("Look at the cluster call bar"); }), weight());
 
-        LinearLayout cv = expandable(card(col), "Voice prompts", "Spoken alerts in helmet", false);
-        cv.addView(text("Spoken turns, arrival, engine heat and low fuel, through your helmet headset (or the phone speaker if none is connected).", 13, false, DIM));
-        CheckBox vc = new CheckBox(this); vc.setText("Voice prompts on"); vc.setTextColor(TXT);
+        View safetyDiv = new View(this); safetyDiv.setBackgroundColor(Color.rgb(34, 44, 56));
+        LinearLayout.LayoutParams sdlp = new LinearLayout.LayoutParams(-1, dp(1)); sdlp.topMargin = dp(10); sdlp.bottomMargin = dp(8);
+        cm.addView(safetyDiv, sdlp);
+        CheckBox vc = new CheckBox(this); vc.setText("Voice prompts in helmet (turns, heat, fuel)"); vc.setTextColor(TXT);
         vc.setChecked(prefs.getBoolean("voice", false));
         vc.setOnCheckedChangeListener((x, on) -> { prefs.edit().putBoolean("voice", on).apply(); if (on) Voice.say("Voice prompts on"); });
-        cv.addView(vc);
-
-        LinearLayout ci = expandable(card(col), "Indicator and tyres", "Left-on banner + low PSI alert", false);
-        ci.addView(text("The RTX 300 indicator never beeps. If one stays on for 15 s and 200 m of riding, the phone beeps (helmet headset when connected), says \"Indicator still on\" if voice prompts are on, and flashes a banner on the cluster (works over Android Auto too). Repeats every 15 s until switched off.", 13, false, DIM));
-        CheckBox ir = new CheckBox(this); ir.setText("Indicator left on reminder"); ir.setTextColor(TXT);
+        cm.addView(vc);
+        CheckBox ir = new CheckBox(this); ir.setText("Indicator left-on reminder (15 s & 200 m)"); ir.setTextColor(TXT);
         ir.setChecked(prefs.getBoolean("ind_remind", true));
         ir.setOnCheckedChangeListener((x, on) -> prefs.edit().putBoolean("ind_remind", on).apply());
-        ci.addView(ir);
-        LinearLayout ri = row(ci);
-        ri.addView(chip("Test beep and banner", v -> { IndicatorWatch.test(); toast("Listen, and look at the cluster"); }), weight());
-        tyreInfo = text("", 13, false, TXT);
-        tyreInfo.setPadding(0, dp(8), 0, 0);
-        tyreInfo.setOnClickListener(v -> askNumber("Tyre alert", "Warn when a tyre is below this many psi", n -> {
-            if (n < 10 || n > 45) { toast("Use a number between 10 and 45"); return; }
-            prefs.edit().putFloat("tyre_low_psi", (float) n).apply(); refresh();
-        }));
-        ci.addView(tyreInfo);
+        cm.addView(ir);
+        LinearLayout ri = row(cm);
+        ri.addView(chip("Test indicator beep & banner", v -> { IndicatorWatch.test(); toast("Listen, and look at the cluster"); }), weight());
+        // Hidden legacy refs kept non-null so refresh() never throws
+        serviceInfo = text("", 12, false, DIM); serviceInfo.setVisibility(View.GONE);
+        tyreInfo = text("", 12, false, DIM); tyreInfo.setVisibility(View.GONE);
 
-        settingsSection(col, "Data & Tools");
-        LinearLayout c6 = expandable(card(col), "Ride data & updates", "Export rides or check GitHub updates", false);
+        // 3. Data & Support
+        settingSections.add(settingsSection(col, "Data & Support"));
+        LinearLayout c6 = registerSettingCard(col, "Data & Updates", "Export rides, OTA updates, setup wizard",
+                "export zip ride data csv backup update ota github version setup wizard share log diagnostics");
         dataInfo = text("", 13, false, DIM); c6.addView(dataInfo);
         LinearLayout r6 = row(c6);
         r6.addView(chip("Export data (one zip)", v -> {
@@ -1152,16 +1310,18 @@ public final class MainActivity extends Activity {
             dl.exportCsv(m -> h.post(() -> { Fx.done(b, !m.startsWith("Export failed"), m.startsWith("Export failed") ? "Failed" : "Saved"); toast(m); }));
         }), weight());
         r6.addView(chip("Check for updates", v -> OtaUpdater.checkAsync(this, true)), weight());
+        LinearLayout r6b = row(c6);
+        r6b.addView(chip("Setup wizard", v -> SetupWizardDialog.show(this, this::refresh)), weight());
+        r6b.addView(chip("Share log", v -> shareLog((Button) v)), weight());
         c6.addView(text("Installed: v" + OtaUpdater.currentVersion(this) + "  ·  Updates install from GitHub Releases without wiping your rides.", 12, false, DIM));
 
-        LinearLayout c7 = expandable(card(col), "Tools & Diagnostics", "Cluster demo, logs, button test, temp check", false);
+        LinearLayout c7 = registerSettingCard(col, "Advanced & Legacy", "Demo, button test, logs, old map modes",
+                "advanced legacy tools diagnostics cluster demo battery unrestricted show log aa tls probe removed rides forget bike animations fx button test engine temp calibration theme ola maps mirror google nav sdk saved places rpm shift bar");
         LinearLayout rDemo = row(c7);
         demoBtn = chip("Open cluster demo", v -> ClusterDemoDialog.show(this));
         styleChip(demoBtn, true);
         rDemo.addView(demoBtn, weight());
-        LinearLayout r7 = row(c7);
-        r7.addView(chip("Battery: Unrestricted", v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))), weight());
-        r7.addView(chip("Share log", v -> shareLog((Button) v)), weight());
+        rDemo.addView(chip("Battery: Unrestricted", v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))), weight());
         LinearLayout r7b = row(c7);
         r7b.addView(chip("Show log", v -> logScroll.setVisibility(logScroll.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)), weight());
         r7b.addView(chip("AA TLS probe", v -> {
@@ -1228,9 +1388,29 @@ public final class MainActivity extends Activity {
         logScroll.setVisibility(View.GONE);
         c7.addView(logScroll, new LinearLayout.LayoutParams(-1, dp(320)));
 
-        settingsSection(col, "Legacy");
-        // Legacy / alternative map options tucked into one collapsed section so Settings stays clean & AA-first.
-        legacyMapsBox = expandable(card(col), "Other map modes (legacy)", "Theme, Ola Maps, Mirror, Nav SDK", false);
+        // Legacy / alternative map options tucked inside Advanced & Legacy so top-level Settings stays calm (6 cards).
+        legacyMapsBox = expandable(c7, "Other map modes (legacy)", "Theme, Ola Maps, Mirror, Nav SDK", false);
+
+        searchBox.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                String q = s == null ? "" : s.toString().trim().toLowerCase(java.util.Locale.ROOT);
+                boolean searching = q.length() >= 2;
+                for (TextView sec : settingSections) sec.setVisibility(searching ? View.GONE : View.VISIBLE);
+                for (SettingCard sc : settingCards) {
+                    if (!searching) {
+                        sc.card.setVisibility(View.VISIBLE);
+                        sc.close.run();
+                    } else if (sc.keywords.contains(q)) {
+                        sc.card.setVisibility(View.VISIBLE);
+                        sc.open.run();
+                    } else {
+                        sc.card.setVisibility(View.GONE);
+                    }
+                }
+            }
+        });
         LinearLayout c3 = expandable(legacyMapsBox, "Cluster map theme", null, false);
         c3.addView(text("Follow bike switches exactly when your cluster does (it waits 10 s so a passing shadow does not flip it). Sun switches at sunset from your GPS. Day and Night lock it.", 13, false, DIM));
         LinearLayout r3 = row(c3);
@@ -2471,6 +2651,59 @@ public final class MainActivity extends Activity {
         b.setOnConfirm(act);
         b.setHint(() -> toast("Keep holding until the red fills the button"));
         return b;
+    }
+
+    private static final String[] MONTHS_SHORT = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+    private String birthdayLabel() {
+        int d = prefs.getInt("bday_day", 0);
+        int m = prefs.getInt("bday_month", 0);
+        if (d >= 1 && d <= 31 && m >= 1 && m <= 12) {
+            return "Birthday on cluster: " + d + " " + MONTHS_SHORT[m - 1];
+        }
+        return "Birthday on cluster: Not set";
+    }
+
+    private void pickBirthday(Runnable onSaved) {
+        int curD = prefs.getInt("bday_day", 1);
+        int curM = prefs.getInt("bday_month", 1);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        android.widget.NumberPicker dayP = new android.widget.NumberPicker(this);
+        dayP.setMinValue(1);
+        dayP.setMaxValue(31);
+        dayP.setValue(Math.max(1, Math.min(31, curD)));
+
+        android.widget.NumberPicker monP = new android.widget.NumberPicker(this);
+        monP.setMinValue(1);
+        monP.setMaxValue(12);
+        monP.setDisplayedValues(MONTHS_SHORT);
+        monP.setValue(Math.max(1, Math.min(12, curM)));
+
+        box.addView(dayP);
+        View sp = new View(this);
+        box.addView(sp, new LinearLayout.LayoutParams(dp(20), 1));
+        box.addView(monP);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Birthday for cluster greeting")
+                .setMessage("Your cluster uses this date to wish you Happy Birthday on the dash. If left blank it will wish you on my birthday.")
+                .setView(box)
+                .setPositiveButton("Save", (dlg, w) -> {
+                    prefs.edit().putInt("bday_day", dayP.getValue()).putInt("bday_month", monP.getValue()).apply();
+                    toast("Saved! Applies on the next bike connect.");
+                    if (onSaved != null) onSaved.run();
+                })
+                .setNeutralButton("Clear", (dlg, w) -> {
+                    prefs.edit().remove("bday_day").remove("bday_month").apply();
+                    toast("Cleared — cluster will wish you on my birthday!");
+                    if (onSaved != null) onSaved.run();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
