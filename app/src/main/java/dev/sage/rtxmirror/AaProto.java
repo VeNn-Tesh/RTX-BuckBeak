@@ -70,7 +70,7 @@ final class AaProto {
                 i = (int) val[1];
             } else if (wire == 2) {
                 long[] slen = nextVarint(buf, i, end);
-                if (slen == null) break;
+                if (slen == null || slen[0] < 0 || slen[1] + slen[0] > end) break;
                 i = (int) slen[1] + (int) slen[0];
             } else if (wire == 5) {
                 i += 4;
@@ -101,7 +101,7 @@ final class AaProto {
                 if (slen == null) break;
                 int start = (int) slen[1];
                 int n = (int) slen[0];
-                if (start + n > end) break;
+                if (n < 0 || start + n > end) break;
                 if (field == targetField) return new String(buf, start, n, StandardCharsets.UTF_8);
                 i = start + n;
             } else if (wire == 5) {

@@ -56,7 +56,6 @@ final class SetupWizardDialog {
     private TextView stepLabel, titleTv, subTv;
     private Button backBtn, nextBtn;
     private int step = 0;
-    private boolean aaProbing = false;
     private boolean aaServerUp = false;
     private boolean aaManualOk = false;
     private Runnable refreshTick;
@@ -130,8 +129,8 @@ final class SetupWizardDialog {
             @Override public void run() {
                 if (dlg == null || !dlg.isShowing()) return;
                 if (step == 1) renderPerms();
-                else if (step == 2) probeAa();
-                h.postDelayed(this, 1200);
+                else if (step == 2 && !aaServerUp) probeAa();
+                h.postDelayed(this, step == 2 ? 3000 : 1200);
             }
         };
         h.postDelayed(refreshTick, 1200);
@@ -197,7 +196,7 @@ final class SetupWizardDialog {
     }
 
     private boolean hasNotif() {
-        return MediaWatch.connected();
+        return MediaWatch.enabled(a) || MediaWatch.connected();
     }
 
     private boolean hasBatteryOk() {
@@ -210,7 +209,8 @@ final class SetupWizardDialog {
     }
 
     private boolean permsMet() {
-        return hasLocation() && hasNotif();
+        // Only Location is hard-required; Notification access is optional so Restricted Settings never locks anyone out.
+        return hasLocation();
     }
 
     private boolean aaStepMet() {
@@ -230,35 +230,47 @@ final class SetupWizardDialog {
                         openAppInfo();
                     }
                 });
-        permRow("Notification access",
-                "For handlebar music controls & WhatsApp call alerts",
+        permRow("Notification access (optional)",
+                hasNotif()
+                        ? "Enabled — handlebar music controls & WhatsApp call alerts active"
+                        : "For music & WhatsApp alerts. You can skip this for now. If Android greys out the toggle: tap App info → ⋮ → Allow restricted settings.",
                 hasNotif(),
                 "Open",
                 () -> safeStart(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        if (!hasNotif()) {
+            Button appInfoBtn = pill("Open App info (for Restricted settings)", Color.rgb(34, 42, 54), v -> openAppInfo());
+            appInfoBtn.setTextSize(12);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+            alp.bottomMargin = dp(8);
+            body.addView(appInfoBtn, alp);
+        }
         permRow("Battery: Unrestricted",
                 "Optional but strongly recommended so Android doesn't kill the link mid-ride",
                 hasBatteryOk(),
                 "Open",
                 this::openAppInfo);
         boolean ok = permsMet();
-        nextBtn.setText(ok ? "Continue" : "Enable required items");
+        nextBtn.setText(ok ? (hasNotif() ? "Continue" : "Continue (skip notif)") : "Allow Location first");
         nextBtn.setEnabled(ok);
         nextBtn.setAlpha(ok ? 1f : 0.45f);
     }
 
     private void renderAaStep() {
         body.removeAllViews();
-        String statusText = aaServerUp
-                ? "Head unit server detected on 127.0.0.1:5277"
-                : "Not detected yet (tap Open Android Auto below)";
-        statusPillRow("Head unit server status", statusText, aaServerUp);
+        if (aaServerUp) {
+            statusPillRow("Head unit server", "Android Auto video is already live!", true);
+        } else {
+            infoCard("Start head unit server once",
+                    "Android doesn't let apps verify this switch directly. Follow the steps below, then tick \"I started it\" to continue.");
+        }
 
         infoCard("Steps inside Android Auto",
                 "1. Scroll to the bottom and tap Version ~10 times to unlock Developer settings.\n"
                         + "2. Open the 3-dot menu (⋮) → Developer settings.\n"
                         + "3. Tap \"Start head unit server\".\n"
                         + "4. Optional: turn OFF Taskbar widgets for a cleaner cluster view.\n"
-                        + "5. Tip: In Google Maps, pick two-wheeler mode.");
+                        + "5. Tip: In Google Maps, pick two-wheeler mode.\n"
+                        + "\nIf AA ever hangs later, toggle Stop → Start head unit server.");
 
         Button openAa = pill("Open Android Auto", BikeColor.current(a).accent, v -> AaReceiver.openAndroidAutoApp(a));
         openAa.setTextColor(BikeColor.current(a).accentText);
@@ -273,8 +285,8 @@ final class SetupWizardDialog {
 
         CheckBox manual = new CheckBox(a);
         manual.setText("I started it (or I'll finish this near the bike)");
-        manual.setTextColor(Color.rgb(200, 208, 222));
-        manual.setTextSize(12.5f);
+        manual.setTextColor(Color.rgb(220, 226, 238));
+        manual.setTextSize(13f);
         manual.setChecked(aaManualOk);
         manual.setOnCheckedChangeListener((x, checked) -> {
             aaManualOk = checked;
@@ -288,25 +300,19 @@ final class SetupWizardDialog {
 
     private void updateAaNext() {
         boolean ok = aaStepMet();
-        nextBtn.setText(ok ? "Continue" : "Start server or tick box");
+        nextBtn.setText(ok ? "Continue" : "Tick 'I started it' above");
         nextBtn.setEnabled(ok);
         nextBtn.setAlpha(ok ? 1f : 0.45f);
     }
 
     private void probeAa() {
-        if (aaProbing) return;
-        aaProbing = true;
-        new Thread(() -> {
-            boolean up = AaReceiver.probeServer(350);
-            h.post(() -> {
-                aaProbing = false;
-                if (dlg == null || !dlg.isShowing()) return;
-                if (up != aaServerUp) {
-                    aaServerUp = up;
-                    if (step == 2) renderAaStep();
-                }
-            });
-        }, "aa-wizard-probe").start();
+        // Never open a raw TCP socket to 127.0.0.1:5277 — bare connect/close wedges AA's single-slot server.
+        // Only mark green automatically if AaReceiver already has an active live session.
+        boolean live = AaReceiver.videoLive() || AaReceiver.serverState == AaReceiver.SERVER_LIVE;
+        if (live && !aaServerUp) {
+            aaServerUp = true;
+            if (step == 2) renderAaStep();
+        }
     }
 
     private void permRow(String title, String desc, boolean ok, String btnLabel, Runnable action) {

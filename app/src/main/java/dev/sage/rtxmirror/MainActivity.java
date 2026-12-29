@@ -54,7 +54,7 @@ public final class MainActivity extends Activity {
     // Insights (Pulse + vitals)
     private PulseView pulse;
     private Fx.Odo odoRoll;
-    private TextView stateTitle, stateDetail, odoV, rangeV, fuelV, battV, sinceRefuelV, avgSinceRefuelV, tankV, lastRefuelDateV, lastRefuelInfoV, tempV, kmplV, asOfV;
+    private TextView stateTitle, stateDetail, odoV, rangeV, fuelV, battV, sinceRefuelV, sinceRefuelNoteV, avgSinceRefuelV, tankV, lastRefuelDateV, lastRefuelInfoV, tempV, kmplV, asOfV;
     private String refuelStatsSig = "";
     private long refuelStatsAt = 0;
     private volatile boolean refuelBusy = false;
@@ -318,7 +318,8 @@ public final class MainActivity extends Activity {
         rpk.addView(chip("Save as a place", v -> {
             String la = prefs.getString("park_lat", null), lo = prefs.getString("park_lon", null);
             if (la == null) { toast("No parked spot saved yet"); return; }
-            askSaveSlot(Double.parseDouble(la), Double.parseDouble(lo), null);
+            try { askSaveSlot(Double.parseDouble(la), Double.parseDouble(lo), null); }
+            catch (Exception e) { toast("Saved spot looks corrupted"); }
         }), weight());
         pk.addView(text("The spot saves itself when the bike link ends (ignition off).", 12, false, DIM));
 
@@ -328,6 +329,7 @@ public final class MainActivity extends Activity {
         LinearLayout rfg = row(rf);
         LinearLayout sr = new LinearLayout(this); sr.setOrientation(LinearLayout.VERTICAL);
         sr.addView(text("Since refuel", 11, false, DIM)); sinceRefuelV = text("--", 17, true, TXT); sr.addView(sinceRefuelV);
+        sinceRefuelNoteV = text("", 10, false, DIM); sinceRefuelNoteV.setVisibility(View.GONE); sr.addView(sinceRefuelNoteV);
         rfg.addView(sr, weight());
         LinearLayout asr = new LinearLayout(this); asr.setOrientation(LinearLayout.VERTICAL);
         asr.addView(text("Avg since refuel", 11, false, DIM)); avgSinceRefuelV = text("--", 17, true, GOOD); asr.addView(avgSinceRefuelV);
@@ -605,7 +607,9 @@ public final class MainActivity extends Activity {
     /** Refreshes last refuel details and avg km/L since last refuel asynchronously (cached by count/15 s). */
     private void refreshRefuelDetails() {
         if (avgSinceRefuelV == null || lastRefuelDateV == null || lastRefuelInfoV == null || refuelBusy) return;
-        String sig = dl.count("rides") + "|" + dl.count("refuels") + "|" + Math.round(dl.kmSinceRefuel() * 2);
+        final double gpsKmNow = dl.kmSinceRefuel();
+        final double odoNow = dl.odoEstimate();
+        String sig = dl.count("rides") + "|" + dl.count("refuels") + "|" + Math.round(gpsKmNow * 2) + "|" + Math.round(odoNow);
         long now = System.currentTimeMillis();
         if (sig.equals(refuelStatsSig) && now - refuelStatsAt < 15_000) return;
         refuelStatsSig = sig;
@@ -627,6 +631,11 @@ public final class MainActivity extends Activity {
                 if (eco <= 0 && s.avgKmpl > 0) eco = s.avgKmpl;
                 if (eco <= 0 && Bike.avgKmpl > 0 && last == null) eco = Bike.avgKmpl;
                 final double fEco = eco;
+                final double odoAt = last != null ? (last.odoKm > 0 ? last.odoKm : dl.odoNear(last.t)) : -1;
+                final boolean useOdo = last != null && odoNow > 0 && odoAt > 0 && odoNow >= odoAt
+                        && (odoNow - odoAt) > gpsKmNow + 1.0 && (odoNow - odoAt) < 2000;
+                final double shownSince = useOdo ? (odoNow - odoAt) : gpsKmNow;
+                final String noteSince = useOdo ? String.format(java.util.Locale.US, "%.1f km logged", gpsKmNow) : "";
                 final String dateTxt;
                 final String infoTxt;
                 if (last == null) {
@@ -646,9 +655,8 @@ public final class MainActivity extends Activity {
                     } else {
                         sb.append("Refuel recorded");
                     }
-                    double odoAt = last.odoKm > 0 ? last.odoKm : dl.odoNear(last.t);
                     if (odoAt > 0) {
-                        sb.append(String.format(java.util.Locale.US, " · ODO %.1f km", odoAt));
+                        sb.append(String.format(java.util.Locale.US, " · at %.1f km", odoAt));
                     }
                     if (last.station != null && !last.station.isEmpty()) {
                         sb.append("\n").append(last.station);
@@ -658,6 +666,11 @@ public final class MainActivity extends Activity {
                     infoTxt = sb.toString();
                 }
                 h.post(() -> {
+                    sinceRefuelV.setText(String.format(java.util.Locale.US, "%.1f km", shownSince));
+                    if (sinceRefuelNoteV != null) {
+                        sinceRefuelNoteV.setText(noteSince);
+                        sinceRefuelNoteV.setVisibility(noteSince.isEmpty() ? View.GONE : View.VISIBLE);
+                    }
                     avgSinceRefuelV.setText(fEco > 0 ? String.format(java.util.Locale.US, "%.1f km/L", fEco) : "--");
                     lastRefuelDateV.setText(dateTxt);
                     lastRefuelInfoV.setText(infoTxt);
@@ -894,10 +907,9 @@ public final class MainActivity extends Activity {
     private void addCharts(LinearLayout col, DataLog.Ride r) {
         java.util.ArrayList<Float> sp = new java.util.ArrayList<>(), rp = new java.util.ArrayList<>(),
                 fu = new java.util.ArrayList<>(), ge = new java.util.ArrayList<>(), ty = new java.util.ArrayList<>();
-        try {
-            android.database.Cursor c = dl.getReadableDatabase().rawQuery(
-                    "SELECT speed,rpm,fuel_pct,gear,tyre_r FROM samples WHERE t>=? AND t<=? ORDER BY t",
-                    new String[]{String.valueOf(r.t), String.valueOf(r.endT)});
+        try (android.database.Cursor c = dl.getReadableDatabase().rawQuery(
+                "SELECT speed,rpm,fuel_pct,gear,tyre_r FROM samples WHERE t>=? AND t<=? ORDER BY t",
+                new String[]{String.valueOf(r.t), String.valueOf(r.endT)})) {
             int n = c.getCount(), step = Math.max(1, n / 160), i = 0;
             while (c.moveToNext()) {
                 if (i++ % step != 0) continue;
@@ -907,7 +919,6 @@ public final class MainActivity extends Activity {
                 ge.add((float) c.getInt(3));
                 ty.add((float) c.getDouble(4));
             }
-            c.close();
         } catch (Exception e) { return; }
         if (sp.size() < 4) return;
 
@@ -946,6 +957,7 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("MissingPermission")
     private void saveSpotNow() {
         android.location.LocationManager lm = getSystemService(android.location.LocationManager.class);
+        if (lm == null) { toast("GPS unavailable on this device"); return; }
         try {
             toast("Getting your location...");
             lm.getCurrentLocation(android.location.LocationManager.GPS_PROVIDER, null, getMainExecutor(), loc -> {
@@ -956,6 +968,7 @@ public final class MainActivity extends Activity {
                 refresh();
             });
         } catch (SecurityException e) { toast("Allow Location for this app first"); }
+        catch (IllegalArgumentException e) { toast("GPS provider not available"); }
     }
 
     private void buildBikeColorRow(LinearLayout parent) {
@@ -2311,7 +2324,6 @@ public final class MainActivity extends Activity {
         float sAt = prefs.getFloat("service_at", 0);
         serviceInfo.setText(sAt <= 0 ? "Not set. Enter the ODO reading for your next service, and Dash reminds you 300 km before."
                 : String.format(java.util.Locale.US, "Next service at %.0f km%s", sAt, odo > 0 ? String.format(java.util.Locale.US, " (%.0f km to go)", sAt - odo) : ""));
-        sinceRefuelV.setText(String.format(java.util.Locale.US, "%.1f km", dl.kmSinceRefuel()));
         double tk = ticks % 10 == 0 || tankV.getText().length() == 0 ? dl.lastTankKmpl() : Double.NaN;
         if (!Double.isNaN(tk)) tankV.setText(tk < 0 ? "--" : String.format(java.util.Locale.US, "%.1f km/L", tk));
         refreshRefuelDetails();

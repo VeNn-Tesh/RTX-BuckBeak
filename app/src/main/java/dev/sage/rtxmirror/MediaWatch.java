@@ -28,18 +28,29 @@ public final class MediaWatch extends NotificationListenerService {
     private static ComponentName me;
     private static volatile boolean connected = false;
 
+    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsListener = this::pick;
+
     @Override public void onListenerConnected() {
         connected = true;
         me = new ComponentName(this, MediaWatch.class);
         msm = getSystemService(MediaSessionManager.class);
         try {
-            msm.addOnActiveSessionsChangedListener(this::pick, me, h);
-            pick(msm.getActiveSessions(me));
+            if (msm != null) {
+                msm.removeOnActiveSessionsChangedListener(sessionsListener);
+                msm.addOnActiveSessionsChangedListener(sessionsListener, me, h);
+                pick(msm.getActiveSessions(me));
+            }
         } catch (Exception e) { L.i("Music: could not read players (" + e.getMessage() + ")"); }
         L.i("Music: notification access on");
     }
 
-    @Override public void onListenerDisconnected() { connected = false; }
+    @Override public void onListenerDisconnected() {
+        connected = false;
+        try { if (msm != null) msm.removeOnActiveSessionsChangedListener(sessionsListener); } catch (Exception ignored) {}
+        MediaController old = current;
+        current = null;
+        if (old != null) try { old.unregisterCallback(cb); } catch (Exception ignored) {}
+    }
 
     private static final MediaController.Callback cb = new MediaController.Callback() {
         @Override public void onMetadataChanged(MediaMetadata m) { push(); }
@@ -81,15 +92,17 @@ public final class MediaWatch extends NotificationListenerService {
         String title = s(m.getString(MediaMetadata.METADATA_KEY_TITLE));
         String artist = s(m.getString(MediaMetadata.METADATA_KEY_ARTIST));
         if (artist.isEmpty()) artist = s(m.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST));
+        String album = s(m.getString(MediaMetadata.METADATA_KEY_ALBUM));
         int dur = (int) Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION) / 1000);
         int pos = ps == null ? 0 : (int) Math.max(0, ps.getPosition() / 1000);
         AudioManager am = a.getSystemService(AudioManager.class);
         int vol = Math.round(100f * am.getStreamVolume(AudioManager.STREAM_MUSIC) / Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)));
         b.send(Frames.musicState(playing ? 1 : 0, vol, dur, pos), null);
-        String sig = title + "|" + artist;
+        String sig = title + "|" + artist + "|" + album;
         if (!sig.equals(lastSig)) {
             b.send(Frames.text(0x62, title.isEmpty() ? "Unknown" : title, false), null);
             if (!artist.isEmpty()) b.send(Frames.text(0x63, artist, false), null);
+            if (!album.isEmpty()) b.send(Frames.text(0x61, album, false), null);
             lastSig = sig;
         }
     }

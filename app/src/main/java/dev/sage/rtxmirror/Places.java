@@ -19,7 +19,12 @@ public final class Places {
         x.slot = i;
         x.name = p.getString("place" + i + "_name", DEFAULT[i]);
         x.set = p.contains("place" + i + "_lat");
-        if (x.set) { x.lat = Double.parseDouble(p.getString("place" + i + "_lat", "0")); x.lon = Double.parseDouble(p.getString("place" + i + "_lon", "0")); }
+        if (x.set) {
+            try {
+                x.lat = Double.parseDouble(p.getString("place" + i + "_lat", "0"));
+                x.lon = Double.parseDouble(p.getString("place" + i + "_lon", "0"));
+            } catch (NumberFormatException e) { x.set = false; }
+        }
         return x;
     }
 

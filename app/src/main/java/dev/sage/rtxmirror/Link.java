@@ -155,6 +155,7 @@ public final class Link {
     private final java.util.ArrayDeque<Long> recentFlaps = new java.util.ArrayDeque<>();
     private long lastAutoRefreshMs = 0;
     private boolean bleGraceActive = false;
+    private long lastNetLostMs = 0;
     private int lastGraceStatus = 0;
     private final Runnable graceExpire = () -> {
         if (!active || !bleGraceActive) return;
@@ -213,6 +214,18 @@ public final class Link {
                 lastGraceStatus = status;
                 L.i("Link: BLE lost (status " + status + "), holding WiFi/video/ride for 18 s while reconnecting");
                 DataLog.get(ctx).event("ble_flap", "status " + status);
+                h.removeCallbacks(graceExpire);
+                h.postDelayed(graceExpire, BLE_GRACE_MS);
+            }
+            return;
+        }
+        // If onNetLost() just stopped the streamer moments before status 8/19 arrived, keep the ride alive for 18 s.
+        if (bleGraceActive || (lastNetLostMs > 0 && android.os.SystemClock.elapsedRealtime() - lastNetLostMs < 5_000L)) {
+            if (!bleGraceActive) {
+                bleGraceActive = true;
+                lastGraceStatus = status;
+                L.i("Link: BLE lost (status " + status + ") right after WiFi drop — holding ride open for 18 s");
+                DataLog.get(ctx).event("ble_flap", "post_net_lost status " + status);
                 h.removeCallbacks(graceExpire);
                 h.postDelayed(graceExpire, BLE_GRACE_MS);
             }
@@ -278,6 +291,7 @@ public final class Link {
             s.onProjection = () -> { ble.navActive = true; set(State.MIRRORING, "Mirroring to the cluster"); };
             s.onNetLost = () -> {
                 if (!active || streamer != s) return;
+                lastNetLostMs = android.os.SystemClock.elapsedRealtime();
                 L.i("Link: WiFi link died (ENETUNREACH/ENONET), stopping dead stream and rejoining");
                 DataLog.get(ctx).event("wifi_recover", "rejoining after network loss");
                 streamer = null;
@@ -287,7 +301,16 @@ public final class Link {
                 if (!password.isEmpty()) h.postDelayed(Link.this::joinWifi, 1200);
             };
             streamer = s;
-            try { s.start(); } catch (Exception e) { L.i("Video start failed: " + e); streamer = null; set(State.WIFI, "Video failed to start"); }
+            try { s.start(); } catch (Exception e) {
+                L.i("Video start failed: " + e);
+                streamer = null;
+                String msg = String.valueOf(e.getMessage());
+                if (msg.contains("EPERM") || msg.contains("Operation not permitted")) {
+                    set(State.WIFI, "Blocked by VPN — turn off VPN or exclude RTX BuckBeak");
+                } else {
+                    set(State.WIFI, "Video failed to start");
+                }
+            }
         }).start();
     }
 

@@ -93,6 +93,37 @@ public final class AaReceiver {
         return Math.max(lo, Math.min(hi, v));
     }
 
+    private static volatile boolean nightSensorActive = false;
+    private static volatile int lastNightSent = -1;
+
+    private static boolean currentNightMode(Context c) {
+        Boolean dark = Bike.bikeDark();
+        if (dark != null) return dark;
+        if (c != null) {
+            int ui = c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            if (ui == android.content.res.Configuration.UI_MODE_NIGHT_YES) return true;
+            if (ui == android.content.res.Configuration.UI_MODE_NIGHT_NO) return false;
+        }
+        int hr = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        return hr >= 18 || hr < 6;
+    }
+
+    private static void sendNightIfChanged(AaTransport tr, Context c, boolean force) {
+        boolean isNight = currentNightMode(c);
+        int code = isNight ? 1 : 0;
+        if (!force && code == lastNightSent) return;
+        lastNightSent = code;
+        try {
+            byte[] night = new AaProto.Writer()
+                    .msg(10, new AaProto.Writer().bool(1, isNight))
+                    .build();
+            tr.sendEncrypted(CH_SENSOR, false, MSG_SENSOR_EVENT_IND, night);
+            L.i("AA tx: night mode = " + (isNight ? "NIGHT" : "DAY") + (Bike.bikeDark() != null ? " (from bike)" : " (fallback)"));
+        } catch (Exception e) {
+            L.i("AA tx: night mode send failed: " + e.getMessage());
+        }
+    }
+
     // Channel layout advertised in Service Discovery Response
     private static final int CH_CONTROL = 0;
     private static final int CH_SENSOR = 1;
@@ -496,7 +527,15 @@ public final class AaReceiver {
         boolean sentProbePing = false;
         int idles = 0;
         int reqDpi = dpi(app);
+        lastNightSent = -1;
+        nightSensorActive = false;
+        long lastNightCheckMs = 0;
         while (running) {
+            long nowMs = android.os.SystemClock.elapsedRealtime();
+            if (nightSensorActive && nowMs - lastNightCheckMs >= 1000) {
+                lastNightCheckMs = nowMs;
+                sendNightIfChanged(tr, app, false);
+            }
             AaTransport.Message m;
             try {
                 m = tr.readMessage();
@@ -621,10 +660,8 @@ public final class AaReceiver {
                             .build();
                     tr.sendEncrypted(CH_SENSOR, false, MSG_SENSOR_EVENT_IND, pb);
                 } else if (type == 10) {
-                    byte[] night = new AaProto.Writer()
-                            .msg(10, new AaProto.Writer().bool(1, false))
-                            .build();
-                    tr.sendEncrypted(CH_SENSOR, false, MSG_SENSOR_EVENT_IND, night);
+                    nightSensorActive = true;
+                    sendNightIfChanged(tr, RtxApp.ctx, true);
                 }
                 L.i("AA rx: sensor started type=" + type);
             }

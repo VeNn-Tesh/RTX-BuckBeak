@@ -55,6 +55,7 @@ public final class Streamer {
     private ServerSocket controlServer;
     private final ClusterVideo cv = new ClusterVideo();
     private volatile long packets, keyframes;
+    private volatile int maxKfBytes;
     private long lastTs;
     private DatagramSocket out;
     private InetAddress dst;
@@ -248,10 +249,12 @@ public final class Streamer {
                 long dHbOk = hbOk - lastHbOk, dHbFail = hbFail - lastHbFail;
                 boolean pv = pacer != null && pacer.hasPreviewSurface();
                 long ctlAgeS = lastCtlRxMs == 0 ? -1 : (nowMs - lastCtlRxMs) / 1000;
+                int kfMax = maxKfBytes;
+                maxKfBytes = 0;
                 android.os.PowerManager pm = (android.os.PowerManager) appCtx.getSystemService(android.content.Context.POWER_SERVICE);
                 L.i(String.format(java.util.Locale.US,
-                        "AA cluster: %.1f fps out, %d pkts, %.1f KB/s, %d keys, err %d, hb %d/%d, ctl %ds, %d dropped, %d late, %d GPS fixes, pv %s, screen %s",
-                        dOut / sec, dPkts, (dBytes / 1024.0) / sec, dKeys, dErr, dHbOk, dHbFail, ctlAgeS,
+                        "AA cluster: %.1f fps out, %d pkts, %.1f KB/s, %d keys (max %.1f KB), err %d, hb %d/%d, ctl %ds, %d dropped, %d late, %d GPS fixes, pv %s, screen %s",
+                        dOut / sec, dPkts, (dBytes / 1024.0) / sec, dKeys, kfMax / 1024.0, dErr, dHbOk, dHbFail, ctlAgeS,
                         dropped, pacer == null ? 0 : pacer.late, fixes, pv ? "on" : "off", pm.isInteractive() ? "on" : "OFF"));
                 lastOut = outFrames; lastPkts = packets; lastBytes = bytesOut; lastKeys = keyframes;
                 lastUdpErr = udpErrors; lastHbOk = hbOk; lastHbFail = hbFail; lastMs = nowMs;
@@ -296,7 +299,7 @@ public final class Streamer {
                 try {
                     android.location.Location lk = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
                     if (lk == null) lk = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
-                    if (lk != null) pres.onLocation(lk);
+                    if (lk != null && pres != null) pres.onLocation(lk);
                     lm.requestLocationUpdates(android.location.LocationManager.GPS_PROVIDER, 1000, 0, ll, android.os.Looper.getMainLooper());
                 } catch (SecurityException se) { L.i("GPS: location permission missing. Allow Location for this app."); }
             } catch (Exception e) { L.i("Map start failed: " + e); }
@@ -435,7 +438,7 @@ public final class Streamer {
                     }
                     holdUntilKey = false;
                     winFrames++; lastSendMs = nowMs;
-                    if (key) { keyframes++; if (keyframes <= 3) L.i("Video: keyframe " + keyframes + ", " + len + " bytes"); }
+                    if (key) { keyframes++; if (len > maxKfBytes) maxKfBytes = len; if (keyframes <= 3) L.i("Video: keyframe " + keyframes + ", " + len + " bytes"); }
                     outFrames++;
                     long ts = Math.max(lastTs + 1, SystemClock.elapsedRealtime());
                     lastTs = ts;

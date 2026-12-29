@@ -93,7 +93,8 @@ public final class DataLog extends SQLiteOpenHelper {
 
     /** Current ride, measured on the phone: GPS distance, top speed, max RPM. */
     private long rideT, movingMs, lastSampleMs, lastFixMs;
-    private double rideKm, lastLat = Double.NaN, lastLon, startLat = Double.NaN, startLon, fuelStartL = -1;
+    private volatile double rideKm;
+    private double lastLat = Double.NaN, lastLon, startLat = Double.NaN, startLon, fuelStartL = -1;
     private int topKmh, maxRpm, runVoltN;
     private double runVoltSum, restVolts = -1;
     private boolean firstSample, refuelChecked;
@@ -202,10 +203,13 @@ public final class DataLog extends SQLiteOpenHelper {
         });
     }
 
-    /** km/L of the last tank with litres entered (fill to fill), or -1. */
+    /** km/L of the last realistic tank with litres entered (fill to fill), or -1. */
     public double lastTankKmpl() {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT km_tank, litres FROM refuels WHERE litres > 0 ORDER BY t DESC LIMIT 1", null)) {
-            if (c.moveToFirst() && c.getDouble(1) > 0 && c.getDouble(0) > 1) return c.getDouble(0) / c.getDouble(1);
+            if (c.moveToFirst() && c.getDouble(1) > 0 && c.getDouble(0) > 1) {
+                double kmpl = c.getDouble(0) / c.getDouble(1);
+                if (kmpl >= 10 && kmpl <= 80) return kmpl;
+            }
         } catch (Exception ignored) {}
         return -1;
     }

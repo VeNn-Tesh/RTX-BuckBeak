@@ -32,13 +32,13 @@ public final class Ble {
     private final Handler h = new Handler(Looper.getMainLooper());
     private BluetoothLeScanner scanner;
     private ScanCallback scanCb;
-    private BluetoothGatt gatt;
+    private volatile BluetoothGatt gatt;
     private BluetoothGattCharacteristic writeCh;
     private final ArrayDeque<byte[]> queue = new ArrayDeque<>();
     private boolean writing = false;
     private final Set<String> seen = new HashSet<>();
     private String password = "";
-    private final Map<Integer, Integer> typeCounts = new TreeMap<>();
+    private final Map<Integer, Integer> typeCounts = new java.util.concurrent.ConcurrentSkipListMap<>();
     public volatile boolean connected = false;
     public volatile boolean ready = false;
     public volatile boolean autoKeepalive = true;
@@ -48,7 +48,8 @@ public final class Ble {
     public boolean isReady() { return ready; }
     private boolean navWasActive = false;
     private int navSent = 0;
-    private int badChk = 0, reconnects = 0, kaSent = 0;
+    private int badChk = 0, kaSent = 0;
+    private volatile int reconnects = 0;
     private BluetoothDevice lastDevice;
     private boolean userDisconnect = false;
 
@@ -262,6 +263,16 @@ public final class Ble {
                 L.i("BLE rx 0x29 WiFi frame #" + n29 + " (" + d.mode + "), " + a.length() + " printable chars, shape " + shape + " (a letter, d digit, s symbol, 0 zero, x other). Text hidden.");
             ev.onWifiFrame(a, shape);
             if (!a.isEmpty() && password.isEmpty()) { password = a; ev.onPassword(a); }
+            return;
+        }
+        if (d.type == 0xCD) {
+            int code = (d.body != null && d.body.length > 2) ? (d.body[2] & 0xFF) : -1;
+            L.i(String.format(java.util.Locale.US, "BLE rx: cluster graceful disconnect (0xCD, code=%d)", code));
+            return;
+        }
+        if (d.type == 0x80) {
+            Integer n80 = typeCounts.get(0x80);
+            if (n80 != null && n80 == 1) L.i("BLE rx: paired TPMS sensor IDs (0x80)");
             return;
         }
         Integer c = typeCounts.get(d.type);

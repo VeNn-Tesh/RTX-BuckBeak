@@ -167,6 +167,7 @@ final class AaTransport implements Closeable {
                     if (r.id != 0x0003) {
                         throw new IOException("Handshake interrupted by 0x" + Integer.toHexString(r.id));
                     }
+                    if (r.payload == null || r.payload.length < 2) throw new IOException("Short TLS frame");
                     netIn = ensureCapacity(netIn, r.payload.length - 2);
                     netIn.put(r.payload, 2, r.payload.length - 2);
                 }
@@ -179,6 +180,7 @@ final class AaTransport implements Closeable {
                     if (r.id != 0x0003) {
                         throw new IOException("Handshake interrupted by 0x" + Integer.toHexString(r.id));
                     }
+                    if (r.payload == null || r.payload.length < 2) throw new IOException("Short TLS frame");
                     netIn = ensureCapacity(netIn, r.payload.length - 2);
                     netIn.put(r.payload, 2, r.payload.length - 2);
                 } else if (res.getStatus() == SSLEngineResult.Status.BUFFER_OVERFLOW) {

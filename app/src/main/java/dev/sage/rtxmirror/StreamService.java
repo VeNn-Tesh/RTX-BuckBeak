@@ -43,11 +43,13 @@ public final class StreamService extends Service {
         boolean mirror = i != null && "mirror".equals(i.getAction());
         if (mirror || Mirror.active()) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
         boolean gpsOk = false;
+        int fallbackType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
+        if (mirror || Mirror.active()) fallbackType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
         try { startForeground(1, build(false), type); gpsOk = fine; }
         catch (Exception e) {
             // Started in the background (bike turned on): Android refuses GPS unless location is "Allow all the time".
             L.i("Service: GPS not allowed from the background (" + e.getClass().getSimpleName() + "). Tap \"Turn on GPS\" in the notification, or open the app once.");
-            startForeground(1, build(true), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+            startForeground(1, build(true), fallbackType);
         }
         if (gpsOk && (fromTap || hadNoGps)) {
             L.i("Service: GPS now allowed" + (fromTap ? " (opened from the app or notification)" : ""));
@@ -56,7 +58,10 @@ public final class StreamService extends Service {
         }
         hadNoGps = !gpsOk;
         if (mirror) {
-            Intent data = i.getParcelableExtra("data", Intent.class);
+            @SuppressWarnings("deprecation")
+            Intent data = android.os.Build.VERSION.SDK_INT >= 33
+                    ? i.getParcelableExtra("data", Intent.class)
+                    : i.getParcelableExtra("data");
             int code = i.getIntExtra("code", 0);
             if (data != null) Mirror.begin(this, code, data);
         }

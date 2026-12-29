@@ -49,7 +49,7 @@ public final class Calls {
     private static long openedAt = 0;
     private static long lastCloseMs = 0;
     private static final long MAX_UI_MS = 30_000;
-    private static String[] dialing;
+    private static volatile String[] dialing;
 
     private static android.content.SharedPreferences sp() { return app.getSharedPreferences("p", Context.MODE_PRIVATE); }
     public static boolean callsOn() { return app != null && sp().getBoolean("calls_on", true); }
@@ -458,7 +458,8 @@ public final class Calls {
     public static int uiIdx() { return idx; }
     public static boolean uiConfirm() { return ui == Ui.CONFIRM; }
     public static String uiHint() {
-        if (ui == Ui.CONFIRM) return "Calling " + dialing[2] + "... any key cancels";
+        String[] d = dialing;
+        if (ui == Ui.CONFIRM && d != null && d.length > 2) return "Calling " + d[2] + "... any key cancels";
         return ui == Ui.MENU ? "\u21a9 = choose   Red = close" : "\u21a9 = call   Red = next / close";
     }
 
